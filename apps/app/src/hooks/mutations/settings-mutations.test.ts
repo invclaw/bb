@@ -361,10 +361,12 @@ describe("general settings mutation", () => {
     await queuedNormalSave;
 
     const cachedAfterRollback =
-      queryClient.getQueryData<SystemConfigResponse>(configKey)
-        ?.generalSettings ?? {};
-    expect(Object.hasOwn(cachedAfterRollback, "locale")).toBe(false);
-    expect(cachedAfterRollback.summarizeShellCommands).toBe(false);
+      queryClient.getQueryData<SystemConfigResponse>(
+        configKey,
+      )?.generalSettings;
+    expect(cachedAfterRollback).toBeDefined();
+    expect(Object.hasOwn(cachedAfterRollback ?? {}, "locale")).toBe(false);
+    expect(cachedAfterRollback?.summarizeShellCommands).toBe(false);
 
     const queuedPayload = rejectLocaleOnLegacyServer.mock.calls[1]?.[0] ?? {};
     expect(Object.hasOwn(queuedPayload, "locale")).toBe(false);
