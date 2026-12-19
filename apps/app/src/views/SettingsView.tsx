@@ -124,6 +124,7 @@ import {
   useUpdateAppLocale,
 } from "@/hooks/useAppLocale";
 import { useNamespaceI18n, createAppI18n } from "@/lib/i18n/create-namespace";
+import { preloadCoreLocale } from "@/lib/i18n/preload-locale";
 import { settingsI18n } from "@/lib/i18n/settings-messages";
 import { openUrlInExternalBrowser } from "@/lib/url-open-routing";
 import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
@@ -1102,6 +1103,14 @@ export function GeneralSettingsSection({
                 {SUPPORTED_LOCALES.map((localeEntry) => (
                   <DropdownMenuItem
                     key={localeEntry.id}
+                    onPointerEnter={() => {
+                      void settingsI18n.loadLocale(localeEntry.id);
+                      void preloadCoreLocale(localeEntry.id);
+                    }}
+                    onFocus={() => {
+                      void settingsI18n.loadLocale(localeEntry.id);
+                      void preloadCoreLocale(localeEntry.id);
+                    }}
                     onSelect={() => handleLocaleChange(localeEntry.id)}
                   >
                     <span className="min-w-0 truncate">

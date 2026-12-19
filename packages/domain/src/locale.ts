@@ -5,16 +5,19 @@ export const SUPPORTED_LOCALES = [
     id: "en",
     nativeLabel: "English",
     matchPrefixes: ["en"],
+    completeness: "complete",
   },
   {
     id: "zh-CN",
     nativeLabel: "简体中文",
     matchPrefixes: ["zh-cn", "zh-sg", "zh-hans", "zh"],
+    completeness: "complete",
   },
   {
     id: "zh-TW",
     nativeLabel: "繁體中文",
     matchPrefixes: ["zh-tw", "zh-hk", "zh-mo", "zh-hant"],
+    completeness: "complete",
   },
 ] as const;
 
@@ -42,6 +45,7 @@ export interface LocaleDefinition {
   readonly id: SupportedLocale;
   readonly nativeLabel: string;
   readonly matchPrefixes: readonly string[];
+  readonly completeness?: "complete" | "partial";
 }
 
 export function isSupportedLocale(value: unknown): value is SupportedLocale {

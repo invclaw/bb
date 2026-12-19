@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
 import { createDeferredPromise } from "@bb/test-helpers";
+import type { AppLocalePreference } from "@bb/domain";
+import { ThreadUnarchiveButton } from "@bb/shared-ui/thread-unarchive-button";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setPreferredLocale } from "@/hooks/useAppLocale";
@@ -601,5 +603,97 @@ describe("core locale bundle loading, batching, race protection, and fallback", 
       getLocalizedUtilityExamples("ja").find((item) => item.id === "panel")
         ?.label,
     ).toBe("サイドパネル");
+  });
+
+  it("re-renders already-mounted Core and shared-ui components together when a pending locale bundle resolves without toggling locale or forcing a parent re-render", async () => {
+    const deferred = createDeferredPromise<{
+      readonly default: CoreLocaleBundle;
+    }>();
+    const jaLoader = vi.fn(() => deferred.promise);
+    setCoreLocaleBundleLoaderOverrideForTest("ja", jaLoader);
+
+    const coreNs = createAppI18n("core-shared-ui-sync-test", {
+      en: {
+        heading: "Archived threads",
+        fallbackCopy: "Keep English fallback",
+      },
+    });
+    registeredTestNamespaces.push(
+      { locale: "ja", ns: "core-shared-ui-sync-test" },
+      { locale: "ja", ns: "shared-ui-thread-unarchive-button" },
+    );
+
+    let parentRenders = 0;
+
+    function CoreProbe() {
+      const { t } = coreNs.useTranslate();
+      return (
+        <div>
+          <span data-testid="core-heading">{t("heading")}</span>
+          <span data-testid="core-fallback">{t("fallbackCopy")}</span>
+        </div>
+      );
+    }
+
+    function StaticParent() {
+      parentRenders += 1;
+      return (
+        <div>
+          <CoreProbe />
+          <ThreadUnarchiveButton variant="secondary" onUnarchive={() => {}} />
+        </div>
+      );
+    }
+
+    render(<StaticParent />);
+    expect(screen.getByTestId("core-heading").textContent).toBe(
+      "Archived threads",
+    );
+    expect(screen.getByTestId("core-fallback").textContent).toBe(
+      "Keep English fallback",
+    );
+    expect(
+      screen.getByRole("button", { name: "Unarchive thread" }).textContent,
+    ).toBe("Unarchive");
+
+    act(() => {
+      setPreferredLocale("ja" as AppLocalePreference);
+    });
+
+    expect(jaLoader).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("core-heading").textContent).toBe(
+      "Archived threads",
+    );
+    expect(
+      screen.getByRole("button", { name: "Unarchive thread" }).textContent,
+    ).toBe("Unarchive");
+    const parentRendersBeforeResolve = parentRenders;
+
+    await act(async () => {
+      deferred.resolve({
+        default: {
+          "core-shared-ui-sync-test": {
+            heading: "アーカイブ済みスレッド",
+          },
+          "shared-ui-thread-unarchive-button": {
+            ariaLabel: "スレッドのアーカイブを解除",
+            unarchive: "アーカイブ解除",
+          },
+        },
+      });
+      await deferred.promise;
+    });
+
+    expect(parentRenders).toBe(parentRendersBeforeResolve);
+    expect(screen.getByTestId("core-heading").textContent).toBe(
+      "アーカイブ済みスレッド",
+    );
+    expect(screen.getByTestId("core-fallback").textContent).toBe(
+      "Keep English fallback",
+    );
+    expect(
+      screen.getByRole("button", { name: "スレッドのアーカイブを解除" })
+        .textContent,
+    ).toBe("アーカイブ解除");
   });
 });

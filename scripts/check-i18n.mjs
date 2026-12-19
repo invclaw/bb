@@ -108,6 +108,14 @@ const ALLOWED_PLUGIN_LOCALE_SECTIONS = new Set([
   "navPanels",
   "sidebarFooter",
 ]);
+const KNOWN_EXTRA_CORE_NAMESPACES = new Set([
+  "palette-groups",
+  "palette-command-labels",
+  "palette-command-descriptions",
+  "plugins-categories",
+  "plugins-archetypes",
+  "plugins-utilities",
+]);
 
 const TECHNICAL_TOKEN_RE =
   /^(?:https?:\/\/|mailto:|\/[A-Za-z0-9_./:-]*|[A-Za-z0-9_.-]+\.[A-Za-z0-9_.-]+|\$[A-Za-z0-9_]+|#[0-9A-Fa-f]{3,8}|[A-Z0-9_./:+=-]{1,12}|(?:Cmd|Ctrl|Alt|Opt|Shift|Enter|Esc|Tab|Space|Meta)(?:\+[A-Za-z0-9]+)*|bb|Git|GitHub|SSH|HTTPS|HTTP|URL|API|CLI|MCP|JSON|YAML|HTML|CSS|JS|TS|SQL|PR|ID|OS|UI|UX|AI|LLM|OAuth|Token|localhost|127\.0\.0\.1|UTF-8|POSIX|Ctrl|Cmd|Shift|Alt|px|ms|KB|MB|GB)$/u;
@@ -200,10 +208,176 @@ function extractStringMapObject(objExpr) {
   return { entries, hasSpread };
 }
 
-function compareCatalogMaps(label, baseMap, localeName, targetMap, errors) {
+function unwrapExpression(expr) {
+  if (
+    ts.isAsExpression(expr) ||
+    ts.isSatisfiesExpression(expr) ||
+    ts.isParenthesizedExpression(expr)
+  ) {
+    return unwrapExpression(expr.expression);
+  }
+  return expr;
+}
+
+function loadSupportedLocales(rootDir) {
+  const localeFilePath = join(
+    rootDir,
+    "packages",
+    "domain",
+    "src",
+    "locale.ts",
+  );
+  if (!existsSync(localeFilePath)) {
+    return {
+      hasRegistry: false,
+      defaultLocale: "en",
+      locales: [],
+      byId: new Map(),
+      nonDefaultLocales: [],
+      completeLocales: [],
+    };
+  }
+  const text = readFileSync(localeFilePath, "utf8");
+  const sf = parseSource(localeFilePath, text);
+  const locales = [];
+
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const decl of stmt.declarationList.declarations) {
+      if (
+        !ts.isIdentifier(decl.name) ||
+        decl.name.text !== "SUPPORTED_LOCALES"
+      ) {
+        continue;
+      }
+      if (!decl.initializer) continue;
+      const unwrapped = unwrapExpression(decl.initializer);
+      if (!ts.isArrayLiteralExpression(unwrapped)) continue;
+      for (const elem of unwrapped.elements) {
+        const obj = unwrapExpression(elem);
+        if (!ts.isObjectLiteralExpression(obj)) continue;
+        let id = null;
+        let completeness = "partial";
+        for (const prop of obj.properties) {
+          if (!ts.isPropertyAssignment(prop)) continue;
+          const propName = getPropertyKeyName(prop.name);
+          if (propName === "id") {
+            id = getStaticStringValue(prop.initializer);
+          } else if (propName === "completeness") {
+            const val = getStaticStringValue(prop.initializer);
+            if (val === "complete" || val === "partial") {
+              completeness = val;
+            }
+          }
+        }
+        if (id !== null) {
+          locales.push({ id, completeness });
+        }
+      }
+    }
+  }
+
+  const defaultLocale = locales[0]?.id ?? "en";
+  const byId = new Map(locales.map((entry) => [entry.id, entry]));
+  const nonDefaultLocales = locales.filter(
+    (entry) => entry.id !== defaultLocale,
+  );
+  const completeLocales = nonDefaultLocales.filter(
+    (entry) => entry.completeness === "complete",
+  );
+
+  return {
+    hasRegistry: true,
+    defaultLocale,
+    locales,
+    byId,
+    nonDefaultLocales,
+    completeLocales,
+  };
+}
+
+function findDuplicateJsonKeys(rel, fullPath, text, errors) {
+  const jsonSf = ts.parseJsonText(fullPath, text);
+  const rootStmt = jsonSf.statements[0];
+  if (!rootStmt || !ts.isExpressionStatement(rootStmt)) return;
+
+  function walk(node, pathParts) {
+    if (ts.isObjectLiteralExpression(node)) {
+      const seen = new Set();
+      for (const prop of node.properties) {
+        if (!ts.isPropertyAssignment(prop)) continue;
+        const key = getPropertyKeyName(prop.name);
+        if (key === null) continue;
+        const nextPath = [...pathParts, key];
+        if (seen.has(key)) {
+          errors.push(`${rel}: duplicate JSON key "${nextPath.join(".")}"`);
+        } else {
+          seen.add(key);
+        }
+        walk(prop.initializer, nextPath);
+      }
+    } else if (ts.isArrayLiteralExpression(node)) {
+      node.elements.forEach((elem, index) => {
+        walk(elem, [...pathParts, String(index)]);
+      });
+    }
+  }
+
+  walk(rootStmt.expression, []);
+}
+
+function parseJsonObjectFile(rootDir, fullPath, errors) {
+  const rel = toPosix(relative(rootDir, fullPath));
+  const text = readFileSync(fullPath, "utf8");
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (error) {
+    errors.push(`${rel}: invalid JSON (${error.message})`);
+    return null;
+  }
+  if (json === null || typeof json !== "object" || Array.isArray(json)) {
+    errors.push(`${rel}: root must be a JSON object`);
+    return null;
+  }
+  findDuplicateJsonKeys(rel, fullPath, text, errors);
+  return { json, rel };
+}
+
+function jsonRecordToStringMap(rel, obj, errors, prefix = "") {
+  const entries = new Map();
+  for (const [key, value] of Object.entries(obj)) {
+    if (typeof value !== "string") {
+      const fullKey = prefix ? `${prefix}.${key}` : key;
+      errors.push(`${rel}: expected string value for "${fullKey}"`);
+      continue;
+    }
+    entries.set(key, value);
+  }
+  return { entries, hasSpread: false };
+}
+
+function checkEnNonEmptyStrings(label, enMap, errors) {
+  for (const [key, val] of enMap.entries) {
+    if (typeof val === "string" && val.trim().length === 0) {
+      errors.push(`${label}: "en" has empty string for key "${key}"`);
+    }
+  }
+}
+
+function compareCatalogMaps(
+  label,
+  baseMap,
+  localeName,
+  targetMap,
+  errors,
+  { allowMissing = false } = {},
+) {
   for (const [key, baseVal] of baseMap.entries) {
     if (!targetMap.entries.has(key)) {
-      errors.push(`${label}: locale "${localeName}" is missing key "${key}"`);
+      if (!allowMissing) {
+        errors.push(`${label}: locale "${localeName}" is missing key "${key}"`);
+      }
       continue;
     }
     const targetVal = targetMap.entries.get(key);
@@ -241,21 +415,11 @@ function extractExportedStringObject(filePath) {
   const declaredObjects = new Map();
   let defaultExportName = null;
   let found = null;
-  function unwrap(expr) {
-    if (
-      ts.isAsExpression(expr) ||
-      ts.isSatisfiesExpression(expr) ||
-      ts.isParenthesizedExpression(expr)
-    ) {
-      return unwrap(expr.expression);
-    }
-    return expr;
-  }
   for (const stmt of sf.statements) {
     if (ts.isVariableStatement(stmt)) {
       for (const decl of stmt.declarationList.declarations) {
         if (ts.isIdentifier(decl.name) && decl.initializer) {
-          const unwrapped = unwrap(decl.initializer);
+          const unwrapped = unwrapExpression(decl.initializer);
           if (ts.isObjectLiteralExpression(unwrapped)) {
             const parsed = extractStringMapObject(unwrapped);
             declaredObjects.set(decl.name.text, parsed);
@@ -266,7 +430,7 @@ function extractExportedStringObject(filePath) {
         }
       }
     } else if (ts.isExportAssignment(stmt)) {
-      const unwrapped = unwrap(stmt.expression);
+      const unwrapped = unwrapExpression(stmt.expression);
       if (ts.isObjectLiteralExpression(unwrapped)) {
         found = extractStringMapObject(unwrapped);
       } else if (ts.isIdentifier(unwrapped)) {
@@ -280,38 +444,187 @@ function extractExportedStringObject(filePath) {
   return found;
 }
 
-function checkCoreAsyncNamespaces(rootDir, errors) {
+function extractStringConstants(filePath) {
+  const constants = new Map();
+  if (!existsSync(filePath)) return constants;
+  const sf = parseSource(filePath, readFileSync(filePath, "utf8"));
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const decl of stmt.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name) && decl.initializer) {
+        const val = getStaticStringValue(decl.initializer);
+        if (val !== null) {
+          constants.set(decl.name.text, val);
+        }
+      }
+    }
+  }
+  return constants;
+}
+
+function discoverRouteNamespaces(rootDir) {
   const i18nDir = join(rootDir, "apps", "app", "src", "lib", "i18n");
-  const pairs = [
-    {
-      name: "onboarding",
-      enFile: join(i18nDir, "onboarding-messages.ts"),
-      localeFiles: {
-        "zh-CN": join(i18nDir, "locales", "zh-CN", "onboarding.ts"),
-        "zh-TW": join(i18nDir, "locales", "zh-TW", "onboarding.ts"),
-      },
-    },
-    {
-      name: "settings",
-      enFile: join(i18nDir, "settings-messages.ts"),
-      localeFiles: {
-        "zh-CN": join(i18nDir, "locales", "zh-CN", "settings.ts"),
-        "zh-TW": join(i18nDir, "locales", "zh-TW", "settings.ts"),
-      },
-    },
-  ];
-  for (const pair of pairs) {
-    const enMap = extractExportedStringObject(pair.enFile);
-    if (!enMap) continue;
-    for (const [locale, localePath] of Object.entries(pair.localeFiles)) {
-      const targetMap = extractExportedStringObject(localePath);
-      if (!targetMap) {
-        errors.push(
-          `Core namespace "${pair.name}": missing locale file ${toPosix(relative(rootDir, localePath))}`,
-        );
+  if (!existsSync(i18nDir)) return [];
+
+  const preloadConstants = extractStringConstants(
+    join(i18nDir, "preload-locale.ts"),
+  );
+  const discovered = [];
+  const entries = readdirSync(i18nDir, { withFileTypes: true })
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        entry.name.endsWith("-messages.ts") &&
+        !EXCLUDED_FILE_RE.test(entry.name),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  for (const entry of entries) {
+    const fullPath = join(i18nDir, entry.name);
+    const text = readFileSync(fullPath, "utf8");
+    const sf = parseSource(fullPath, text);
+    const localConstants = extractStringConstants(fullPath);
+    const declaredObjects = new Map();
+
+    for (const stmt of sf.statements) {
+      if (!ts.isVariableStatement(stmt)) continue;
+      for (const decl of stmt.declarationList.declarations) {
+        if (ts.isIdentifier(decl.name) && decl.initializer) {
+          const unwrapped = unwrapExpression(decl.initializer);
+          if (ts.isObjectLiteralExpression(unwrapped)) {
+            declaredObjects.set(
+              decl.name.text,
+              extractStringMapObject(unwrapped),
+            );
+          }
+        }
+      }
+    }
+
+    let nsName = null;
+    let enMap = null;
+    function visit(node) {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "createI18nNamespace"
+      ) {
+        const nsArg = node.arguments[0];
+        if (nsArg) {
+          const literal = getStaticStringValue(nsArg);
+          if (literal !== null) {
+            nsName = literal;
+          } else if (ts.isIdentifier(nsArg)) {
+            nsName =
+              localConstants.get(nsArg.text) ??
+              preloadConstants.get(nsArg.text) ??
+              null;
+          }
+        }
+        const msgArg = node.arguments[1];
+        if (msgArg) {
+          const unwrapped = unwrapExpression(msgArg);
+          if (ts.isObjectLiteralExpression(unwrapped)) {
+            enMap = extractStringMapObject(unwrapped);
+          } else if (ts.isIdentifier(unwrapped)) {
+            enMap = declaredObjects.get(unwrapped.text) ?? null;
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(sf);
+
+    if (enMap === null) {
+      enMap = extractExportedStringObject(fullPath);
+    }
+    if (nsName === null) {
+      nsName = entry.name.slice(0, -"-messages.ts".length);
+    }
+    if (enMap !== null) {
+      discovered.push({ name: nsName, enFile: fullPath, enMap });
+    }
+  }
+
+  return discovered;
+}
+
+function collectLocaleSubdirectories(localesDir, defaultLocale) {
+  if (!existsSync(localesDir)) return [];
+  return readdirSync(localesDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name !== defaultLocale)
+    .map((entry) => entry.name)
+    .sort((a, b) => a.localeCompare(b));
+}
+
+function checkCoreAsyncNamespaces(rootDir, localeRegistry, errors) {
+  const i18nDir = join(rootDir, "apps", "app", "src", "lib", "i18n");
+  const routeNamespaces = discoverRouteNamespaces(rootDir);
+  if (routeNamespaces.length === 0) return;
+
+  const localesDir = join(i18nDir, "locales");
+  const targetLocales = new Set([
+    ...localeRegistry.nonDefaultLocales.map((entry) => entry.id),
+    ...collectLocaleSubdirectories(localesDir, localeRegistry.defaultLocale),
+  ]);
+  const sortedLocales = [...targetLocales].sort((a, b) => a.localeCompare(b));
+
+  for (const ns of routeNamespaces) {
+    checkEnNonEmptyStrings(`core:${ns.name}`, ns.enMap, errors);
+    for (const locale of sortedLocales) {
+      const isComplete = localeRegistry.hasRegistry
+        ? localeRegistry.byId.get(locale)?.completeness === "complete"
+        : true;
+      const tsPath = join(localesDir, locale, `${ns.name}.ts`);
+      const jsonPath = join(localesDir, locale, `${ns.name}.json`);
+      const hasTs = existsSync(tsPath);
+      const hasJson = existsSync(jsonPath);
+
+      if (!hasTs && !hasJson) {
+        if (isComplete) {
+          errors.push(
+            `Core namespace "${ns.name}": missing locale file ${toPosix(relative(rootDir, tsPath))}`,
+          );
+        }
         continue;
       }
-      compareCatalogMaps(`core:${pair.name}`, enMap, locale, targetMap, errors);
+
+      if (hasTs) {
+        const targetMap = extractExportedStringObject(tsPath);
+        if (!targetMap) {
+          errors.push(
+            `Core namespace "${ns.name}": could not parse string catalog in ${toPosix(relative(rootDir, tsPath))}`,
+          );
+        } else {
+          compareCatalogMaps(
+            `core:${ns.name}`,
+            ns.enMap,
+            locale,
+            targetMap,
+            errors,
+            { allowMissing: !isComplete },
+          );
+        }
+      }
+
+      if (hasJson) {
+        const parsed = parseJsonObjectFile(rootDir, jsonPath, errors);
+        if (parsed !== null) {
+          const targetMap = jsonRecordToStringMap(
+            parsed.rel,
+            parsed.json,
+            errors,
+          );
+          compareCatalogMaps(
+            `core:${ns.name}`,
+            ns.enMap,
+            locale,
+            targetMap,
+            errors,
+            { allowMissing: !isComplete },
+          );
+        }
+      }
     }
   }
 }
@@ -320,52 +633,311 @@ function checkInlineCatalogCall(
   rel,
   sf,
   node,
-  isAppI18n,
+  kind,
   seenNamespaces,
+  enNamespaces,
+  localeRegistry,
   errors,
 ) {
-  const catalogArg = isAppI18n ? node.arguments[1] : node.arguments[0];
-  if (isAppI18n) {
+  const hasNamespaceArg =
+    kind === "app" || (kind === "shared-ui" && node.arguments.length >= 2);
+  const catalogArg = hasNamespaceArg ? node.arguments[1] : node.arguments[0];
+  let nsVal = null;
+
+  if (hasNamespaceArg) {
     const nsArg = node.arguments[0];
-    const nsVal = nsArg ? getStaticStringValue(nsArg) : null;
+    nsVal = nsArg ? getStaticStringValue(nsArg) : null;
     if (nsVal !== null) {
       const prev = seenNamespaces.get(nsVal);
       if (prev !== undefined) {
+        const fnLabel =
+          kind === "app" ? "createAppI18n" : "createSharedTranslator";
         errors.push(
-          `Duplicate createAppI18n namespace "${nsVal}" in ${rel} (already declared in ${prev})`,
+          `Duplicate ${fnLabel} namespace "${nsVal}" in ${rel} (already declared in ${prev})`,
         );
       } else {
         seenNamespaces.set(nsVal, rel);
       }
     }
   }
-  if (!catalogArg || !ts.isObjectLiteralExpression(catalogArg)) return;
+
+  const unwrappedCatalog = catalogArg ? unwrapExpression(catalogArg) : null;
+  if (!unwrappedCatalog || !ts.isObjectLiteralExpression(unwrappedCatalog)) {
+    return;
+  }
   const localeMaps = new Map();
-  for (const prop of catalogArg.properties) {
+  for (const prop of unwrappedCatalog.properties) {
     if (!ts.isPropertyAssignment(prop)) continue;
     const localeName = getPropertyKeyName(prop.name);
     if (localeName === null) continue;
-    if (ts.isObjectLiteralExpression(prop.initializer)) {
-      const parsed = extractStringMapObject(prop.initializer);
+    const unwrappedVal = unwrapExpression(prop.initializer);
+    if (ts.isObjectLiteralExpression(unwrappedVal)) {
+      const parsed = extractStringMapObject(unwrappedVal);
       if (parsed) localeMaps.set(localeName, parsed);
     }
   }
   const enMap = localeMaps.get("en");
   if (!enMap) return;
+  if (nsVal !== null && enNamespaces !== null) {
+    enNamespaces.set(nsVal, enMap);
+  }
   for (const [localeName, targetMap] of localeMaps) {
     if (localeName === "en") {
-      for (const [key, val] of targetMap.entries) {
-        if (typeof val === "string" && val.trim().length === 0) {
-          errors.push(`${rel}: "en" has empty string for key "${key}"`);
-        }
-      }
+      checkEnNonEmptyStrings(rel, targetMap, errors);
       continue;
     }
-    compareCatalogMaps(rel, enMap, localeName, targetMap, errors);
+    const allowMissing = localeRegistry.hasRegistry
+      ? localeRegistry.byId.get(localeName)?.completeness !== "complete"
+      : false;
+    compareCatalogMaps(rel, enMap, localeName, targetMap, errors, {
+      allowMissing,
+    });
   }
 }
 
-function checkPluginSidecarLocales(rootDir, errors) {
+function collectSharedUiNamespaces(rootDir, localeRegistry, errors) {
+  const sharedUiDir = join(rootDir, "packages", "shared-ui", "src");
+  const seenSharedNamespaces = new Map();
+  const sharedUiEnNamespaces = new Map();
+  if (!existsSync(sharedUiDir)) return sharedUiEnNamespaces;
+
+  const files = collectFiles(rootDir, sharedUiDir, (rel) =>
+    /\.(tsx?|jsx?)$/u.test(rel),
+  );
+  for (const { rel, fullPath } of files) {
+    const sf = parseSource(fullPath, readFileSync(fullPath, "utf8"));
+    function visit(node) {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "createSharedTranslator"
+      ) {
+        checkInlineCatalogCall(
+          rel,
+          sf,
+          node,
+          "shared-ui",
+          seenSharedNamespaces,
+          sharedUiEnNamespaces,
+          localeRegistry,
+          errors,
+        );
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(sf);
+  }
+  return sharedUiEnNamespaces;
+}
+
+function checkCoreLocaleBundles(
+  rootDir,
+  localeRegistry,
+  appEnNamespaces,
+  sharedUiEnNamespaces,
+  errors,
+) {
+  const localesDir = join(
+    rootDir,
+    "apps",
+    "app",
+    "src",
+    "lib",
+    "i18n",
+    "locales",
+  );
+  const targetLocales = new Set([
+    ...localeRegistry.nonDefaultLocales.map((entry) => entry.id),
+    ...collectLocaleSubdirectories(localesDir, localeRegistry.defaultLocale),
+  ]);
+  if (targetLocales.size === 0) return;
+
+  const sortedLocales = [...targetLocales].sort((a, b) => a.localeCompare(b));
+  const parsedCompleteBundles = new Map();
+
+  for (const locale of sortedLocales) {
+    const isComplete = localeRegistry.hasRegistry
+      ? localeRegistry.byId.get(locale)?.completeness === "complete"
+      : false;
+    const coreJsonPath = join(localesDir, locale, "core.json");
+    if (!existsSync(coreJsonPath)) {
+      if (isComplete && (appEnNamespaces.size > 0 || existsSync(localesDir))) {
+        errors.push(
+          `Core bundle: missing ${toPosix(relative(rootDir, coreJsonPath))}`,
+        );
+      }
+      continue;
+    }
+
+    const parsed = parseJsonObjectFile(rootDir, coreJsonPath, errors);
+    if (parsed === null) continue;
+    const { json, rel } = parsed;
+
+    if (isComplete) {
+      parsedCompleteBundles.set(locale, { json, rel });
+    }
+
+    for (const [ns, nsValue] of Object.entries(json)) {
+      const appEnMap = appEnNamespaces.get(ns);
+      const sharedEnMap = sharedUiEnNamespaces.get(ns);
+      const isKnownExtra = KNOWN_EXTRA_CORE_NAMESPACES.has(ns);
+
+      if (
+        appEnMap === undefined &&
+        sharedEnMap === undefined &&
+        !isKnownExtra
+      ) {
+        errors.push(`${rel}: unknown namespace "${ns}"`);
+        continue;
+      }
+
+      if (
+        nsValue === null ||
+        typeof nsValue !== "object" ||
+        Array.isArray(nsValue)
+      ) {
+        errors.push(`${rel}: namespace "${ns}" must be a JSON object`);
+        continue;
+      }
+
+      const targetMap = jsonRecordToStringMap(rel, nsValue, errors, ns);
+      if (appEnMap !== undefined) {
+        compareCatalogMaps(
+          `${rel} [${ns}]`,
+          appEnMap,
+          locale,
+          targetMap,
+          errors,
+          { allowMissing: !isComplete },
+        );
+      } else if (sharedEnMap !== undefined) {
+        compareCatalogMaps(
+          `${rel} [${ns}]`,
+          sharedEnMap,
+          locale,
+          targetMap,
+          errors,
+          { allowMissing: true },
+        );
+      } else {
+        for (const [key, val] of targetMap.entries) {
+          if (val.trim().length === 0) {
+            errors.push(
+              `${rel} [${ns}]: locale "${locale}" has empty string for key "${key}"`,
+            );
+          }
+        }
+      }
+    }
+
+    if (isComplete) {
+      for (const ns of appEnNamespaces.keys()) {
+        if (!Object.hasOwn(json, ns)) {
+          errors.push(
+            `${rel}: complete locale "${locale}" is missing namespace "${ns}"`,
+          );
+        }
+      }
+    }
+  }
+
+  if (parsedCompleteBundles.size >= 2) {
+    const completeEntries = [...parsedCompleteBundles.entries()];
+    for (const extraNs of KNOWN_EXTRA_CORE_NAMESPACES) {
+      const keyOwners = new Map();
+      for (const [locale, { json }] of completeEntries) {
+        const nsObj = json[extraNs];
+        if (nsObj && typeof nsObj === "object" && !Array.isArray(nsObj)) {
+          for (const key of Object.keys(nsObj)) {
+            if (!keyOwners.has(key)) {
+              keyOwners.set(key, locale);
+            }
+          }
+        }
+      }
+      if (keyOwners.size === 0) continue;
+      for (const [locale, { json, rel }] of completeEntries) {
+        const nsObj = json[extraNs];
+        const presentKeys =
+          nsObj && typeof nsObj === "object" && !Array.isArray(nsObj)
+            ? nsObj
+            : null;
+        for (const [key, refLocale] of keyOwners) {
+          if (presentKeys === null || !Object.hasOwn(presentKeys, key)) {
+            errors.push(
+              `${rel} [${extraNs}]: locale "${locale}" is missing key "${key}" present in "${refLocale}"`,
+            );
+          }
+        }
+      }
+    }
+  }
+}
+
+function checkPluginL3Locales(rootDir, localeRegistry, errors) {
+  const pluginsDir = join(rootDir, "plugins");
+  if (!existsSync(pluginsDir)) return;
+  const pluginDirs = readdirSync(pluginsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  for (const pluginEntry of pluginDirs) {
+    const localesDir = join(pluginsDir, pluginEntry.name, "src", "locales");
+    if (!existsSync(localesDir)) continue;
+    const jsonFiles = readdirSync(localesDir)
+      .filter((name) => name.endsWith(".json"))
+      .sort();
+    if (jsonFiles.length === 0) continue;
+
+    const i18nFile = join(pluginsDir, pluginEntry.name, "src", "i18n.ts");
+    const enMap = extractExportedStringObject(i18nFile);
+    if (!enMap) {
+      errors.push(
+        `plugin-l3:${pluginEntry.name}: missing EN_*_MESSAGES dictionary in ${toPosix(relative(rootDir, i18nFile))}`,
+      );
+      continue;
+    }
+    checkEnNonEmptyStrings(`plugin-l3:${pluginEntry.name}`, enMap, errors);
+
+    const seenTags = new Set();
+    for (const fileName of jsonFiles) {
+      const fullPath = join(localesDir, fileName);
+      const rel = toPosix(relative(rootDir, fullPath));
+      const tag = fileName.slice(0, -".json".length);
+      if (!PLUGIN_LOCALE_TAG_RE.test(tag)) {
+        errors.push(`${rel}: invalid BCP-47 locale filename "${fileName}"`);
+        continue;
+      }
+      seenTags.add(tag);
+      const parsed = parseJsonObjectFile(rootDir, fullPath, errors);
+      if (parsed === null) continue;
+      const targetMap = jsonRecordToStringMap(parsed.rel, parsed.json, errors);
+      const isComplete = localeRegistry.hasRegistry
+        ? localeRegistry.byId.get(tag)?.completeness === "complete"
+        : true;
+      compareCatalogMaps(
+        `plugin-l3:${pluginEntry.name}`,
+        enMap,
+        tag,
+        targetMap,
+        errors,
+        { allowMissing: !isComplete },
+      );
+    }
+
+    if (localeRegistry.hasRegistry) {
+      for (const completeLocale of localeRegistry.completeLocales) {
+        if (!seenTags.has(completeLocale.id)) {
+          errors.push(
+            `plugin-l3:${pluginEntry.name}: missing locale file plugins/${pluginEntry.name}/src/locales/${completeLocale.id}.json`,
+          );
+        }
+      }
+    }
+  }
+}
+
+function checkPluginSidecarLocales(rootDir, localeRegistry, errors) {
   const pluginsDir = join(rootDir, "plugins");
   if (!existsSync(pluginsDir)) return;
   const pluginDirs = readdirSync(pluginsDir, { withFileTypes: true })
@@ -395,17 +967,9 @@ function checkPluginSidecarLocales(rootDir, errors) {
         );
         continue;
       }
-      let json;
-      try {
-        json = JSON.parse(readFileSync(fullPath, "utf8"));
-      } catch (error) {
-        errors.push(`${rel}: invalid JSON (${error.message})`);
-        continue;
-      }
-      if (json === null || typeof json !== "object" || Array.isArray(json)) {
-        errors.push(`${rel}: root must be a JSON object`);
-        continue;
-      }
+      const parsed = parseJsonObjectFile(rootDir, fullPath, errors);
+      if (parsed === null) continue;
+      const { json } = parsed;
       for (const section of Object.keys(json)) {
         if (!ALLOWED_PLUGIN_LOCALE_SECTIONS.has(section)) {
           errors.push(`${rel}: unknown top-level section "${section}"`);
@@ -428,9 +992,27 @@ function checkPluginSidecarLocales(rootDir, errors) {
       parsedByLocale.set(tag, json);
     }
 
-    const zhCn = parsedByLocale.get("zh-CN");
-    const zhTw = parsedByLocale.get("zh-TW");
-    if (zhCn && zhTw) {
+    const parityTags = localeRegistry.hasRegistry
+      ? localeRegistry.completeLocales.map((entry) => entry.id)
+      : [...parsedByLocale.keys()].filter(
+          (tag) => tag !== localeRegistry.defaultLocale,
+        );
+    const presentParityTags = parityTags.filter((tag) =>
+      parsedByLocale.has(tag),
+    );
+    const relPlugin = `plugins/${pluginEntry.name}/locales`;
+
+    if (localeRegistry.hasRegistry && presentParityTags.length > 0) {
+      for (const tag of parityTags) {
+        if (!parsedByLocale.has(tag)) {
+          errors.push(
+            `${relPlugin}/${tag}.json: missing complete locale sidecar file`,
+          );
+        }
+      }
+    }
+
+    if (presentParityTags.length >= 2) {
       const collectKeys = (obj, prefix = "") => {
         const keys = new Set();
         if (!obj || typeof obj !== "object") return keys;
@@ -444,21 +1026,28 @@ function checkPluginSidecarLocales(rootDir, errors) {
         }
         return keys;
       };
-      const cnKeys = collectKeys(zhCn);
-      const twKeys = collectKeys(zhTw);
-      const relPlugin = `plugins/${pluginEntry.name}/locales`;
-      for (const key of cnKeys) {
-        if (!twKeys.has(key)) {
-          errors.push(
-            `${relPlugin}/zh-TW.json: missing key "${key}" present in zh-CN.json`,
-          );
+      const keysByTag = new Map(
+        presentParityTags.map((tag) => [
+          tag,
+          collectKeys(parsedByLocale.get(tag)),
+        ]),
+      );
+      const keyOwners = new Map();
+      for (const tag of presentParityTags) {
+        for (const key of keysByTag.get(tag)) {
+          if (!keyOwners.has(key)) {
+            keyOwners.set(key, tag);
+          }
         }
       }
-      for (const key of twKeys) {
-        if (!cnKeys.has(key)) {
-          errors.push(
-            `${relPlugin}/zh-CN.json: missing key "${key}" present in zh-TW.json`,
-          );
+      for (const tag of presentParityTags) {
+        const tagKeys = keysByTag.get(tag);
+        for (const [key, ownerTag] of keyOwners) {
+          if (!tagKeys.has(key)) {
+            errors.push(
+              `${relPlugin}/${tag}.json: missing key "${key}" present in ${ownerTag}.json`,
+            );
+          }
         }
       }
     }
@@ -656,9 +1245,18 @@ export function scanRepository(rootDir) {
   const literalCounts = {};
   const literalOccurrences = [];
   const seenNamespaces = new Map();
+  const appEnNamespaces = new Map();
+  const localeRegistry = loadSupportedLocales(rootDir);
 
-  checkCoreAsyncNamespaces(rootDir, errors);
-  checkPluginSidecarLocales(rootDir, errors);
+  checkCoreAsyncNamespaces(rootDir, localeRegistry, errors);
+  checkPluginSidecarLocales(rootDir, localeRegistry, errors);
+  checkPluginL3Locales(rootDir, localeRegistry, errors);
+
+  const sharedUiEnNamespaces = collectSharedUiNamespaces(
+    rootDir,
+    localeRegistry,
+    errors,
+  );
 
   const codeFiles = [
     ...collectFiles(rootDir, join(rootDir, "apps", "app", "src"), (rel) =>
@@ -678,9 +1276,27 @@ export function scanRepository(rootDir) {
     function visitCatalogs(node) {
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
         if (node.expression.text === "createAppI18n") {
-          checkInlineCatalogCall(rel, sf, node, true, seenNamespaces, errors);
+          checkInlineCatalogCall(
+            rel,
+            sf,
+            node,
+            "app",
+            seenNamespaces,
+            appEnNamespaces,
+            localeRegistry,
+            errors,
+          );
         } else if (node.expression.text === "experimental_createPluginI18n") {
-          checkInlineCatalogCall(rel, sf, node, false, seenNamespaces, errors);
+          checkInlineCatalogCall(
+            rel,
+            sf,
+            node,
+            "plugin",
+            seenNamespaces,
+            null,
+            localeRegistry,
+            errors,
+          );
         }
       }
       ts.forEachChild(node, visitCatalogs);
@@ -703,6 +1319,14 @@ export function scanRepository(rootDir) {
       }
     }
   }
+
+  checkCoreLocaleBundles(
+    rootDir,
+    localeRegistry,
+    appEnNamespaces,
+    sharedUiEnNamespaces,
+    errors,
+  );
 
   const sortedCounts = Object.fromEntries(
     Object.entries(literalCounts).sort(([a], [b]) => a.localeCompare(b)),

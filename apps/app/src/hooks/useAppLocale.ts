@@ -18,7 +18,12 @@ import { readCachedGeneralSettings } from "@/hooks/cache-owners/system-config-ca
 import { useUpdateGeneralSettings } from "@/hooks/mutations/settings-mutations";
 import { useSystemConfig } from "@/hooks/queries/system-queries";
 import { createLocalStorageEnumStorage } from "@/lib/browser-storage";
-import { syncI18nextLocale } from "@/lib/i18n/i18next";
+import {
+  getI18nResourceVersion,
+  subscribeI18nResources,
+  syncI18nextLocale,
+  translateCoreNamespaceKey,
+} from "@/lib/i18n/i18next";
 
 export const LOCALE_STORAGE_KEY = "bb.locale";
 
@@ -130,6 +135,9 @@ function subscribeResolvedLocale(listener: LocaleListener): () => void {
 registerSharedLocaleSource({
   getLocale: getResolvedLocale,
   subscribe: subscribeResolvedLocale,
+  translate: translateCoreNamespaceKey,
+  subscribeResources: subscribeI18nResources,
+  getResourceVersion: getI18nResourceVersion,
 });
 
 export function useLocalePreference(): AppLocalePreference {

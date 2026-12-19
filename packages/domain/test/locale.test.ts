@@ -4,10 +4,12 @@ import {
   appLocalePreferenceSchema,
   buildInlineLocaleBootScript,
   formatMessage,
+  getLocaleDefinition,
   isAppLocalePreference,
   isSupportedLocale,
   resolveAppLocale,
   resolveSystemLocale,
+  type LocaleDefinition,
 } from "../src/locale.js";
 
 describe("locale registry and resolution", () => {
@@ -53,6 +55,19 @@ describe("locale registry and resolution", () => {
     expect(isAppLocalePreference("system")).toBe(true);
     expect(isSupportedLocale("system")).toBe(false);
     expect(isAppLocalePreference("invalid-locale")).toBe(false);
+  });
+
+  it("marks built-in locales as complete and keeps completeness optional on LocaleDefinition", () => {
+    expect(getLocaleDefinition("en").completeness).toBe("complete");
+    expect(getLocaleDefinition("zh-CN").completeness).toBe("complete");
+    expect(getLocaleDefinition("zh-TW").completeness).toBe("complete");
+
+    const omittedCompleteness: LocaleDefinition = {
+      id: "en",
+      nativeLabel: "English",
+      matchPrefixes: ["en"],
+    };
+    expect(omittedCompleteness.completeness).toBeUndefined();
   });
 
   it("interpolates named placeholders and leaves unknown placeholders intact", () => {

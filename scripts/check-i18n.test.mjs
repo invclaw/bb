@@ -237,3 +237,314 @@ await test("validates plugin sidecar locales/*.json parity and schema", () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+const REGISTRY_WITH_COMPLETE_AND_PARTIAL = `
+export const SUPPORTED_LOCALES = [
+  {
+    id: "en",
+    nativeLabel: "English",
+    matchPrefixes: ["en"],
+    completeness: "complete",
+  },
+  {
+    id: "zh-CN",
+    nativeLabel: "简体中文",
+    matchPrefixes: ["zh-cn"],
+    completeness: "complete",
+  },
+  {
+    id: "zh-TW",
+    nativeLabel: "繁體中文",
+    matchPrefixes: ["zh-tw"],
+    completeness: "complete",
+  },
+  {
+    id: "ja",
+    nativeLabel: "日本語",
+    matchPrefixes: ["ja"],
+  },
+] as const;
+`;
+
+const BASE_DYNAMIC_FIXTURE = {
+  "scripts/i18n-baseline.json": VALID_BASELINE,
+  "packages/domain/src/locale.ts": REGISTRY_WITH_COMPLETE_AND_PARTIAL,
+  "apps/app/src/lib/i18n/preload-locale.ts": `
+    export const DEMO_ROUTE_NAMESPACE = "demo-route";
+  `,
+  "apps/app/src/lib/i18n/demo-route-messages.ts": `
+    import { createI18nNamespace } from "./create-namespace";
+    import { DEMO_ROUTE_NAMESPACE } from "./preload-locale";
+    export const EN_DEMO_ROUTE_MESSAGES = {
+      title: "Demo route",
+      count: "{count} items",
+    } as const;
+    export const demoRouteI18n = createI18nNamespace(
+      DEMO_ROUTE_NAMESPACE,
+      EN_DEMO_ROUTE_MESSAGES,
+    );
+  `,
+  "apps/app/src/lib/i18n/locales/zh-CN/demo-route.ts": `
+    export default {
+      title: "示例路由",
+      count: "{count} 项",
+    };
+  `,
+  "apps/app/src/lib/i18n/locales/zh-TW/demo-route.ts": `
+    export default {
+      title: "範例路由",
+      count: "{count} 項",
+    };
+  `,
+  "apps/app/src/components/DemoCard.tsx": `
+    import { createAppI18n } from "@/lib/i18n/create-namespace";
+    const demoCardI18n = createAppI18n("demo-card", {
+      en: {
+        title: "Hello {name}",
+        cancel: "Cancel",
+      },
+    });
+    export function DemoCard() {
+      const { t } = demoCardI18n.useTranslate();
+      return <button>{t("cancel")}</button>;
+    }
+  `,
+  "packages/shared-ui/src/components/ui/demo-badge.tsx": `
+    import { createSharedTranslator } from "../../lib/document-locale";
+    const demoBadgeI18n = createSharedTranslator("shared-ui-demo-badge", {
+      en: {
+        label: "Badge {count}",
+        dismiss: "Dismiss",
+      },
+    });
+    export function DemoBadge() {
+      const { t } = demoBadgeI18n.useTranslate();
+      return <span>{t("dismiss")}</span>;
+    }
+  `,
+  "apps/app/src/lib/i18n/locales/zh-CN/core.json": JSON.stringify({
+    "demo-card": {
+      title: "你好 {name}",
+      cancel: "取消",
+    },
+    "palette-groups": {
+      Threads: "会话",
+    },
+  }),
+  "apps/app/src/lib/i18n/locales/zh-TW/core.json": JSON.stringify({
+    "demo-card": {
+      title: "你好 {name}",
+      cancel: "取消",
+    },
+    "palette-groups": {
+      Threads: "對話",
+    },
+  }),
+};
+
+await test("passes on valid complete core.json, dynamic route namespaces, and valid partial 4th locale", () => {
+  const dir = createFixture({
+    ...BASE_DYNAMIC_FIXTURE,
+    "apps/app/src/lib/i18n/locales/ja/core.json": JSON.stringify({
+      "demo-card": {
+        title: "こんにちは {name}",
+      },
+      "shared-ui-demo-badge": {
+        label: "バッジ {count}",
+      },
+    }),
+    "apps/app/src/lib/i18n/locales/ja/demo-route.json": JSON.stringify({
+      title: "デモルート",
+    }),
+    "plugins/demo/locales/zh-CN.json": JSON.stringify({
+      manifest: { name: "示例" },
+      commands: { "demo.run": { title: "运行" } },
+    }),
+    "plugins/demo/locales/zh-TW.json": JSON.stringify({
+      manifest: { name: "範例" },
+      commands: { "demo.run": { title: "執行" } },
+    }),
+    "plugins/demo/locales/ja.json": JSON.stringify({
+      manifest: { name: "デモ" },
+    }),
+  });
+  try {
+    const result = runI18nCheck({ rootDir: dir });
+    assert.equal(result.ok, true, result.failures.join("\n"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await test("rejects missing keys on complete locales in core.json and extra namespace parity drift", () => {
+  const dir = createFixture({
+    ...BASE_DYNAMIC_FIXTURE,
+    "apps/app/src/lib/i18n/locales/zh-TW/core.json": JSON.stringify({
+      "demo-card": {
+        title: "你好 {name}",
+      },
+      "palette-groups": {},
+    }),
+  });
+  try {
+    const result = runI18nCheck({ rootDir: dir });
+    assert.equal(result.ok, false);
+    const combined = result.failures.join("\n");
+    assert.match(combined, /demo-card.*zh-TW.*missing key "cancel"/);
+    assert.match(combined, /palette-groups.*zh-TW.*missing key "Threads"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await test("rejects duplicate JSON keys, unknown namespaces, unknown keys, empty strings, placeholder mismatches, and invalid JSON in core.json", () => {
+  const dir = createFixture({
+    ...BASE_DYNAMIC_FIXTURE,
+    "apps/app/src/lib/i18n/locales/zh-CN/core.json": `{
+      "demo-card": {
+        "title": "你好 {name}",
+        "title": "重复键",
+        "cancel": "取消"
+      },
+      "demo-card": {
+        "title": "你好 {name}",
+        "cancel": "取消"
+      },
+      "unknown-ns": {
+        "foo": "bar"
+      },
+      "palette-groups": {
+        "Threads": "会话"
+      }
+    }`,
+    "apps/app/src/lib/i18n/locales/zh-TW/core.json": JSON.stringify({
+      "demo-card": {
+        title: "你好 {wrong}",
+        cancel: "   ",
+        extraKey: "不應該存在",
+      },
+      "palette-groups": {
+        Threads: "對話",
+      },
+    }),
+    "apps/app/src/lib/i18n/locales/ja/core.json": "{ invalid json",
+  });
+  try {
+    const result = runI18nCheck({ rootDir: dir });
+    assert.equal(result.ok, false);
+    const combined = result.failures.join("\n");
+    assert.match(combined, /duplicate JSON key "demo-card\.title"/);
+    assert.match(combined, /duplicate JSON key "demo-card"/);
+    assert.match(combined, /unknown namespace "unknown-ns"/);
+    assert.match(combined, /placeholder mismatch for "title" in "zh-TW"/);
+    assert.match(combined, /zh-TW.*empty string for key "cancel"/);
+    assert.match(combined, /zh-TW.*extra key "extraKey"/);
+    assert.match(combined, /ja\/core\.json: invalid JSON/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await test("rejects invalid partial 4th locale entries in core.json and route packs (placeholder mismatch, unknown key, empty string, unknown namespace)", () => {
+  const dir = createFixture({
+    ...BASE_DYNAMIC_FIXTURE,
+    "apps/app/src/lib/i18n/locales/ja/core.json": JSON.stringify({
+      "demo-card": {
+        title: "こんにちは {wrong}",
+        cancel: "  ",
+        ghostKey: "余分なキー",
+      },
+      "shared-ui-demo-badge": {
+        label: "バッジ {other}",
+        unknownSharedKey: "余分",
+      },
+      "not-a-real-ns": {
+        a: "b",
+      },
+    }),
+    "apps/app/src/lib/i18n/locales/ja/demo-route.json": JSON.stringify({
+      count: "{wrongCount} 件",
+      unknownRouteKey: "余分",
+    }),
+  });
+  try {
+    const result = runI18nCheck({ rootDir: dir });
+    assert.equal(result.ok, false);
+    const combined = result.failures.join("\n");
+    assert.match(combined, /placeholder mismatch for "title" in "ja"/);
+    assert.match(combined, /empty string for key "cancel"/);
+    assert.match(combined, /extra key "ghostKey"/);
+    assert.match(combined, /placeholder mismatch for "label" in "ja"/);
+    assert.match(combined, /extra key "unknownSharedKey"/);
+    assert.match(combined, /unknown namespace "not-a-real-ns"/);
+    assert.match(combined, /placeholder mismatch for "count" in "ja"/);
+    assert.match(combined, /extra key "unknownRouteKey"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await test("validates plugin L3 src/locales/*.json catalogs against EN_*_MESSAGES for complete and partial locales", () => {
+  const pluginEnFile = `
+    export const EN_WIDGET_MESSAGES = {
+      send: "Send",
+      prefix: "Project: {label}",
+    } satisfies Record<string, string>;
+  `;
+
+  const validDir = createFixture({
+    "scripts/i18n-baseline.json": VALID_BASELINE,
+    "packages/domain/src/locale.ts": REGISTRY_WITH_COMPLETE_AND_PARTIAL,
+    "plugins/widget/src/i18n.ts": pluginEnFile,
+    "plugins/widget/src/locales/zh-CN.json": JSON.stringify({
+      send: "发送",
+      prefix: "项目：{label}",
+    }),
+    "plugins/widget/src/locales/zh-TW.json": JSON.stringify({
+      send: "傳送",
+      prefix: "專案：{label}",
+    }),
+    "plugins/widget/src/locales/ja.json": JSON.stringify({
+      send: "送信",
+    }),
+  });
+  try {
+    const validResult = runI18nCheck({ rootDir: validDir });
+    assert.equal(validResult.ok, true, validResult.failures.join("\n"));
+  } finally {
+    rmSync(validDir, { recursive: true, force: true });
+  }
+
+  const invalidDir = createFixture({
+    "scripts/i18n-baseline.json": VALID_BASELINE,
+    "packages/domain/src/locale.ts": REGISTRY_WITH_COMPLETE_AND_PARTIAL,
+    "plugins/widget/src/i18n.ts": pluginEnFile,
+    "plugins/widget/src/locales/zh-CN.json": `{
+      "send": "发送",
+      "send": "重复"
+    }`,
+    "plugins/widget/src/locales/zh-TW.json": JSON.stringify({
+      send: "   ",
+      prefix: "專案：{wrong}",
+      extra: "多餘",
+    }),
+    "plugins/widget/src/locales/ja.json": JSON.stringify({
+      prefix: "プロジェクト：{wrong}",
+      unknownKey: "不明",
+    }),
+  });
+  try {
+    const invalidResult = runI18nCheck({ rootDir: invalidDir });
+    assert.equal(invalidResult.ok, false);
+    const combined = invalidResult.failures.join("\n");
+    assert.match(combined, /duplicate JSON key "send"/);
+    assert.match(combined, /zh-CN.*missing key "prefix"/);
+    assert.match(combined, /zh-TW.*empty string for key "send"/);
+    assert.match(combined, /placeholder mismatch for "prefix" in "zh-TW"/);
+    assert.match(combined, /zh-TW.*extra key "extra"/);
+    assert.match(combined, /placeholder mismatch for "prefix" in "ja"/);
+    assert.match(combined, /ja.*extra key "unknownKey"/);
+  } finally {
+    rmSync(invalidDir, { recursive: true, force: true });
+  }
+});
