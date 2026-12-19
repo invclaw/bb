@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -155,6 +155,8 @@ function extractPlaceholders(text) {
 }
 
 function getPropertyKeyName(propName) {
+  if (ts.isComputedPropertyName(propName))
+    return getStaticStringValue(propName.expression);
   if (ts.isIdentifier(propName)) return propName.text;
   if (
     ts.isStringLiteral(propName) ||
@@ -641,6 +643,93 @@ function checkCoreAsyncNamespaces(
   }
 }
 
+function readLocaleCatalogs(
+  rel,
+  sf,
+  spread,
+  localeMaps,
+  localeRegistry,
+  errors,
+) {
+  const specifier = `./${basename(rel).replace(/\.[jt]sx?$/u, "-locales.js")}`;
+  const imported = sf.statements.some(
+    (statement) =>
+      ts.isImportDeclaration(statement) &&
+      statement.moduleSpecifier.text === specifier &&
+      statement.importClause?.namedBindings &&
+      ts.isNamedImports(statement.importClause.namedBindings) &&
+      statement.importClause.namedBindings.elements.some(
+        (binding) =>
+          (binding.propertyName ?? binding.name).text === "localeCatalogs" &&
+          binding.name.text === spread.expression.text,
+      ),
+  );
+  const path = join(dirname(sf.fileName), specifier.replace(/\.js$/u, ".ts"));
+  if (!imported || !existsSync(path)) {
+    errors.push(rel + ": expected localeCatalogs from " + specifier);
+    return;
+  }
+  const resource = parseSource(path, readFileSync(path, "utf8"));
+  const declaration = resource.statements
+    .filter(ts.isVariableStatement)
+    .flatMap((statement) => statement.declarationList.declarations)
+    .find((item) => item.name.text === "localeCatalogs");
+  const catalogs =
+    declaration?.initializer && unwrapExpression(declaration.initializer);
+  if (!catalogs || !ts.isObjectLiteralExpression(catalogs)) {
+    errors.push(rel + ": invalid localeCatalogs in " + specifier);
+    return;
+  }
+  for (const prop of catalogs.properties) {
+    const tag = prop.name && getPropertyKeyName(prop.name);
+    const value =
+      ts.isPropertyAssignment(prop) && unwrapExpression(prop.initializer);
+    const map = value && extractStringMapObject(value);
+    if (
+      !tag ||
+      tag === "en" ||
+      !LOCALE_TAG_RE.test(tag) ||
+      localeMaps.has(tag) ||
+      !map ||
+      map.hasSpread ||
+      map.entries.size !== value.properties.length ||
+      [...map.entries.values()].some((value) => value === null)
+    ) {
+      errors.push(
+        `${rel}: invalid or duplicate locale catalog ${tag} in ${specifier}`,
+      );
+      continue;
+    }
+    localeMaps.set(tag, map);
+  }
+  for (const { id } of localeRegistry.completeLocales) {
+    if (!localeMaps.has(id))
+      errors.push(rel + ": missing locale " + id + " in " + specifier);
+  }
+}
+
+function checkInlineLocaleObject(rel, node, localeRegistry, errors) {
+  const names = node.properties.map(
+    (prop) => prop.name && getPropertyKeyName(prop.name),
+  );
+  const hasEnglish = names.includes("en");
+  if (!hasEnglish && rel.endsWith("-locales.ts")) return;
+  const locale = names.find((name, index) => {
+    if (!name || name === "en") return false;
+    if (hasEnglish) return LOCALE_TAG_RE.test(name);
+    const prop = node.properties[index];
+    return (
+      localeRegistry.byId.has(name) &&
+      ts.isPropertyAssignment(prop) &&
+      ts.isObjectLiteralExpression(unwrapExpression(prop.initializer))
+    );
+  });
+  if (locale)
+    errors.push(
+      `${rel}: inline non-English locale "${locale}" must move to a locale resource`,
+    );
+}
+
 function checkInlineCatalogCall(
   rel,
   sf,
@@ -681,6 +770,15 @@ function checkInlineCatalogCall(
   }
   const enMap = localeMaps.get("en");
   if (!enMap) return;
+  const spreads = unwrappedCatalog.properties.filter(ts.isSpreadAssignment);
+  for (const spread of spreads)
+    readLocaleCatalogs(rel, sf, spread, localeMaps, localeRegistry, errors);
+  if (
+    !spreads.length &&
+    existsSync(sf.fileName.replace(/\.[jt]sx?$/u, "-locales.ts"))
+  ) {
+    errors.push(rel + ": missing localeCatalogs spread");
+  }
   if (nsVal !== null && enNamespaces !== null) {
     enNamespaces.set(nsVal, enMap);
   }
@@ -1322,6 +1420,8 @@ export function scanRepository(rootDir) {
     const sf = parseSource(fullPath, content);
 
     function visitCatalogs(node) {
+      if (ts.isObjectLiteralExpression(node))
+        checkInlineLocaleObject(rel, node, localeRegistry, errors);
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
         if (
           node.expression.text === "createAppI18n" ||

@@ -4,7 +4,7 @@ bb uses a unified, low-cost, zero-hardcoding internationalization architecture a
 
 - **Core App (`apps/app`)**: Powered by a single `i18next` + `react-i18next` runtime (`apps/app/src/lib/i18n/i18next.ts`) with lazy convention-based locale pack discovery (`apps/app/src/lib/i18n/locale-packs.ts`). Business components keep only English (`en`) inline; all non-English Core copy lives in standalone per-locale packs under `apps/app/src/lib/i18n/locales/<locale>/`.
 - **Shared UI (`packages/shared-ui` & `@bb/plugin-registry`)**: Uses an open BCP-47 locale contract (`createSharedTranslator(ns, catalog)` in `packages/shared-ui/src/lib/document-locale.ts`). In the host app, `useAppLocale.ts` wires `registerSharedLocaleSource` to Core's `i18next` resource store so already-mounted shared UI components automatically resolve host-loaded `shared-ui-*` translations and re-render when lazy locale packs arrive. Vendored `@bb/plugin-registry` consumers remain standalone via `@get-bb/plugin-sdk/app`.
-- **Plugins (`plugins/*`)**: Completely decoupled from Core via the 3-layer plugin localization contract (L1/L2 declarative sidecar files `locales/<bcp47>.json` + L3 plugin-owned runtime catalogs `src/locales/<bcp47>.json` wired into `experimental_createPluginI18n` / `experimental_useLocale` / `experimental_getLocale`).
+- **Plugins (`plugins/*`)**: Completely decoupled from Core via the 3-layer plugin localization contract (L1/L2 declarative sidecar files `locales/<bcp47>.json` + L3 plugin-owned runtime catalogs in adjacent `*-locales.ts` modules or `src/locales/<bcp47>.json` wired into `experimental_createPluginI18n` / `experimental_useLocale` / `experimental_getLocale`).
 - **Locale Registry & Boot Resolution (`packages/domain/src/locale.ts`)**: Single source of truth for supported locales (including optional `completeness: "complete" | "partial"` metadata), BCP-47 browser fallback resolution, and the inline `index.html` boot script injected by `apps/app/vite-locale-boot.ts`.
 
 ---
@@ -54,15 +54,23 @@ Add non-English translations under the matching namespace key in `apps/app/src/l
 Use `createSharedTranslator("shared-ui-<component>", { en: { ... }, ... })` from `packages/shared-ui/src/lib/document-locale.ts`:
 
 ```ts
+// my-control.tsx
 import { createSharedTranslator } from "../../lib/document-locale";
+import { localeCatalogs } from "./my-control-locales.js";
 
 const myControlI18n = createSharedTranslator("shared-ui-my-control", {
   en: { label: "Save" },
+  ...localeCatalogs,
+});
+
+// my-control-locales.ts
+export const localeCatalogs = {
   "zh-CN": { label: "保存" },
   "zh-TW": { label: "儲存" },
-});
+};
 ```
 
+- Keep standalone translations in a sibling `<module>-locales.ts`. The registry follows the relative import when vendoring a component. Use the translator even for single labels. For a new language, add a locale property to this resource if standalone consumers need it.
 - Always pass an explicit, unique `"shared-ui-*"` namespace so host-loaded `core.json` packs can supply translations for new languages without editing `packages/shared-ui`.
 - After editing files under `packages/shared-ui/src/**`, regenerate and verify the vendored plugin registry:
 
@@ -124,7 +132,9 @@ Place JSON catalogs under `plugins/<plugin>/locales/` (e.g. `zh-CN.json`, `zh-TW
 
 ### L3 — Plugin Frontend React UI (`@get-bb/plugin-sdk/app`)
 
-Keep English defaults inline in `plugins/<plugin>/src/i18n.ts` (`EN_<PLUGIN>_MESSAGES`) and place non-English translations in standalone plugin-owned JSON catalogs under `plugins/<plugin>/src/locales/<bcp47>.json` (registered in `plugins/<plugin>/src/locales/index.ts`, as in `plugins/composer`):
+For module-local catalogs, use the Shared UI sibling pattern above with `experimental_createPluginI18n({ en: { ... }, ...localeCatalogs })`. Each plugin owns these resources, including plugins with multiple independent translators such as Git. The checker reads the static `localeCatalogs` export and compares each locale with the English keys and placeholders. Keep all translated values in the resource, including partial locales.
+
+For a plugin-wide JSON catalog, keep English defaults inline in `plugins/<plugin>/src/i18n.ts` (`EN_<PLUGIN>_MESSAGES`) and place non-English translations in standalone plugin-owned JSON catalogs under `plugins/<plugin>/src/locales/<bcp47>.json` (registered in `plugins/<plugin>/src/locales/index.ts`, as in `plugins/composer`):
 
 ```ts
 // plugins/my-plugin/src/i18n.ts

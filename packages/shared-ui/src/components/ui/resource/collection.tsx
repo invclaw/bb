@@ -1,15 +1,22 @@
+import { localeCatalogs } from "./collection-locales.js";
 import { ExpandableText } from "../expandable-text";
 import type { ReactNode, Ref } from "react";
-import {
-  pickLocaleValue,
-  useDocumentLocale,
-} from "../../../lib/document-locale";
+import { createSharedTranslator } from "../../../lib/document-locale";
 import { Button, type ButtonProps } from "../button";
 import { ScrollArea } from "../scroll-area";
 import { cn } from "../../../lib/utils";
 import { ResourceSectionTitle } from "./detail-shell";
 import { ResourceActionButton } from "./row";
 import { ResourceTabDescription } from "./toolbar";
+
+const messages = createSharedTranslator("shared-ui-resource-collection", {
+  en: {
+    seeAll: "See all",
+    useTemplateWithTitle: "Use template: {title}",
+    useTemplate: "Use template",
+  },
+  ...localeCatalogs,
+});
 
 export interface ResourceCollectionMode<Mode extends string> {
   id: Mode;
@@ -300,14 +307,10 @@ export function ResourceShelfSeeAllAction({
   className,
   ...props
 }: Omit<ButtonProps, "children" | "size" | "variant">) {
-  const locale = useDocumentLocale();
+  const { t } = messages.useTranslate();
   return (
     <ResourceShelfAction className={className} {...props}>
-      {pickLocaleValue(locale, {
-        en: "See all",
-        "zh-CN": "查看全部",
-        "zh-TW": "檢視全部",
-      })}
+      {t("seeAll")}
     </ResourceShelfAction>
   );
 }
@@ -457,12 +460,8 @@ export function ResourceTemplateBrowseCard({
   description: ReactNode;
   onUse: () => void;
 }) {
-  const locale = useDocumentLocale();
-  const useLabel = pickLocaleValue(locale, {
-    en: `Use template: ${title}`,
-    "zh-CN": `使用模板：${title}`,
-    "zh-TW": `使用範本：${title}`,
-  });
+  const { t } = messages.useTranslate();
+  const useLabel = t("useTemplateWithTitle", { title });
   return (
     <ResourceBrowseCard
       title={title}
@@ -473,11 +472,7 @@ export function ResourceTemplateBrowseCard({
       headerAction={
         <ResourceActionButton
           label={useLabel}
-          tooltipLabel={pickLocaleValue(locale, {
-            en: "Use template",
-            "zh-CN": "使用模板",
-            "zh-TW": "使用範本",
-          })}
+          tooltipLabel={t("useTemplate")}
           icon="MessageCirclePlus"
           className="size-7 hover:bg-state-hover focus-visible:bg-state-hover"
           onClick={onUse}

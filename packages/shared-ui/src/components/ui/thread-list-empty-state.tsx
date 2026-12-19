@@ -1,7 +1,13 @@
-import { pickLocaleValue, useDocumentLocale } from "../../lib/document-locale";
+import { localeCatalogs } from "./thread-list-empty-state-locales.js";
+import { createSharedTranslator } from "../../lib/document-locale";
 import { EmptyState } from "./empty-state";
 
-export const NO_THREADS_MESSAGE = "No threads";
+const messages = createSharedTranslator("shared-ui-thread-list-empty-state", {
+  en: { noThreads: "No threads" },
+  ...localeCatalogs,
+});
+
+export const NO_THREADS_MESSAGE = messages.catalog.en.noThreads;
 
 export function ThreadListEmptyState({
   message,
@@ -12,14 +18,10 @@ export function ThreadListEmptyState({
   showIcon?: boolean;
   className?: string;
 }) {
-  const locale = useDocumentLocale();
+  const { t } = messages.useTranslate();
   const resolvedMessage =
     message === undefined || message === NO_THREADS_MESSAGE
-      ? pickLocaleValue(locale, {
-          en: NO_THREADS_MESSAGE,
-          "zh-CN": "暂无会话",
-          "zh-TW": "尚無對話",
-        })
+      ? t("noThreads")
       : message;
   return (
     <EmptyState

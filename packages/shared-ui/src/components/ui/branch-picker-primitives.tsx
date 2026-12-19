@@ -1,3 +1,4 @@
+import { localeCatalogs } from "./branch-picker-primitives-locales.js";
 import {
   createContext,
   useContext,
@@ -8,7 +9,7 @@ import {
   type RefObject,
 } from "react";
 import { cn } from "../../lib/utils";
-import { pickLocaleValue, useDocumentLocale } from "../../lib/document-locale";
+import { createSharedTranslator } from "../../lib/document-locale";
 import {
   COARSE_POINTER_COMPACT_ICON_SIZE_SHRINK_CLASS,
   COARSE_POINTER_ICON_SIZE_SHRINK_CLASS,
@@ -17,6 +18,11 @@ import { Icon, type IconName } from "./icon";
 import { Input } from "./input";
 import { LIST_HOVER_TRANSITION } from "./motion";
 import { isImeComposing, isNonImeKey } from "../../lib/ime-keyboard";
+
+const messages = createSharedTranslator("shared-ui-branch-picker-primitives", {
+  en: { searchBranches: "Search branches" },
+  ...localeCatalogs,
+});
 
 const BRANCH_PICKER_ROW_CLASS_NAME =
   "flex w-full min-w-0 scroll-mt-7 items-center gap-2 rounded-sm px-2 py-[0.3125rem] text-left text-xs outline-none data-[highlighted]:bg-state-hover data-[highlighted]:text-foreground focus-visible:bg-state-hover focus-visible:text-foreground";
@@ -261,14 +267,8 @@ export function BranchPickerSearch({
   ariaLabel,
   placeholder,
 }: BranchPickerSearchProps) {
-  const locale = useDocumentLocale();
-  const resolvedPlaceholder =
-    placeholder ??
-    pickLocaleValue(locale, {
-      en: "Search branches",
-      "zh-CN": "搜索分支",
-      "zh-TW": "搜尋分支",
-    });
+  const { t } = messages.useTranslate();
+  const resolvedPlaceholder = placeholder ?? t("searchBranches");
   return (
     <div className="shrink-0 border-b border-border p-1.5">
       <div className="relative">

@@ -1,9 +1,15 @@
+import { localeCatalogs } from "./sidebar-customize-panel-locales.js";
 import { useEffect, useRef, type ReactNode } from "react";
-import { pickLocaleValue, useDocumentLocale } from "../../lib/document-locale";
+import { createSharedTranslator } from "../../lib/document-locale";
 import { Button } from "./button";
 import { CHROME_SECTION_LABEL_CLASS } from "./chrome-style-tokens";
 import { cn } from "../../lib/utils";
 import { isNonImeKey } from "../../lib/ime-keyboard";
+
+const messages = createSharedTranslator("shared-ui-sidebar-customize-panel", {
+  en: { done: "Done" },
+  ...localeCatalogs,
+});
 
 export function SidebarCustomizePanel({
   autoFocusDone = false,
@@ -20,12 +26,8 @@ export function SidebarCustomizePanel({
   title: string;
   variant: "compact" | "card";
 }) {
-  const locale = useDocumentLocale();
-  const doneLabel = pickLocaleValue(locale, {
-    en: "Done",
-    "zh-CN": "完成",
-    "zh-TW": "完成",
-  });
+  const { t } = messages.useTranslate();
+  const doneLabel = t("done");
   const testId =
     testIdPrefix === undefined ? undefined : `${testIdPrefix}-customize-inline`;
   const containerRef = useRef<HTMLDivElement>(null);

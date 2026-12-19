@@ -31,18 +31,6 @@ const sampleI18n = createAppI18n("sample-widget", {
     close: "Close dialog",
     savedToast: "Saved changes",
   },
-  "zh-CN": {
-    save: "保存 {count} 个项目",
-    placeholder: "搜索项目…",
-    close: "关闭弹窗",
-    savedToast: "已保存更改",
-  },
-  "zh-TW": {
-    save: "儲存 {count} 個項目",
-    placeholder: "搜尋項目…",
-    close: "關閉對話框",
-    savedToast: "已儲存變更",
-  },
 });
 
 export function SampleWidget() {
@@ -863,3 +851,66 @@ await test("shared and plugin locale branches use the same ratchet as App copy",
     5,
   );
 });
+
+await test("rejects inline locale dictionaries and scalar choices outside translator calls", () => {
+  const dir = createFixture({
+    "packages/domain/src/locale.ts": REGISTRY_WITH_COMPLETE_AND_PARTIAL,
+    "plugins/demo/extra.ts": 'const extra = {["zh-TW"]: {save:"儲存"}};',
+    "packages/shared-ui/src/badge.ts":
+      'const labels = {en: "Save", fr: "Enregistrer"} as const; pickLocaleValue(locale, labels);',
+    "plugins/demo/app.ts":
+      'experimental_createPluginI18n({ en: {save: "Save"}, "pt-BR": {save: "Salvar"} });',
+    "apps/app/src/button.ts":
+      'createAppI18n("button", { en: {save: "Save"}, ja: {save: "保存"} });',
+  });
+  try {
+    const errors = scanRepository(dir).errors.join("\n");
+    for (const locale of ["fr", "pt-BR", "ja", "zh-TW"])
+      assert.ok(
+        errors.includes('inline non-English locale "' + locale + '"'),
+        errors,
+      );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+for (const [file, factory] of [
+  [
+    "packages/shared-ui/src/badge",
+    'createSharedTranslator("shared-ui-badge", ',
+  ],
+  ["plugins/demo/ui/badge", "experimental_createPluginI18n("],
+]) {
+  await test("checks complete and partial sibling catalogs for " + file, () => {
+    const dir = createFixture({
+      ...BASE_DYNAMIC_FIXTURE,
+      [file + ".ts"]:
+        'import {localeCatalogs} from "./badge-locales.js"; const badge = ' +
+        factory +
+        '{en:{title:"Hello {name}",ok:"OK"}, ...localeCatalogs});',
+      [file + "-locales.ts"]:
+        'export const localeCatalogs={"zh-CN":{title:"你好 {name}",ok:"好的"},"zh-TW":{title:"你好 {name}",ok:"好"},ja:{ok:"はい"}};',
+    });
+    try {
+      assert.deepEqual(scanRepository(dir).errors, []);
+      const path = join(dir, file + "-locales.ts");
+      writeFileSync(
+        path,
+        'export const localeCatalogs={"zh-CN":{ok:"好"},ja:{title:"こんにちは {other}"}};',
+      );
+      const errors = scanRepository(dir).errors.join("\n");
+      assert.match(errors, /missing locale zh-TW/);
+      assert.match(errors, /zh-CN.*missing key "title"/);
+      assert.match(errors, /placeholder mismatch for "title" in "ja"/);
+      assert.doesNotMatch(errors, /ja.*missing key/);
+      rmSync(path);
+      assert.match(
+        scanRepository(dir).errors.join("\n"),
+        /expected localeCatalogs/,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
