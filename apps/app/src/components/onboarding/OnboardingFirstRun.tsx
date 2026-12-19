@@ -51,6 +51,7 @@ export function OnboardingFirstRun({
               onClosingChange(true);
               updateSettings.mutate(
                 {
+                  ...settings,
                   ...(Object.hasOwn(settings, "locale")
                     ? { locale: getLocalePreference() }
                     : {}),
