@@ -140,18 +140,6 @@ const threadDetailHeaderI18n = createAppI18n(
       showRightPanel: "Show right panel",
       closePane: "Close pane",
     },
-    "zh-CN": {
-      threadName: "会话名称",
-      hideRightPanel: "隐藏右侧面板",
-      showRightPanel: "显示右侧面板",
-      closePane: "关闭分屏",
-    },
-    "zh-TW": {
-      threadName: "對話名稱",
-      hideRightPanel: "隱藏右側面板",
-      showRightPanel: "顯示右側面板",
-      closePane: "關閉分割窗格",
-    },
   },
 );
 

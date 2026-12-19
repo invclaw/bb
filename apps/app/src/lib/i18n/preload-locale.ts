@@ -1,48 +1,30 @@
 import { DEFAULT_LOCALE, type SupportedLocale } from "@bb/domain";
-import {
-  loadI18nextNamespaceLocale,
-  type NamespaceResourceLoader,
-} from "./i18next";
+import { loadCoreLocaleBundle, loadI18nextNamespaceLocale } from "./i18next";
 
 export const ONBOARDING_NAMESPACE = "onboarding";
 export const SETTINGS_NAMESPACE = "settings";
 
 const ONBOARDING_SEEN_STORAGE_KEY = "bb.onboarding.seen";
 
-type NonDefaultLocale = Exclude<SupportedLocale, typeof DEFAULT_LOCALE>;
-
-const ONBOARDING_LOCALE_LOADERS: Readonly<
-  Record<NonDefaultLocale, NamespaceResourceLoader>
-> = {
-  "zh-CN": () => import("./locales/zh-CN/onboarding"),
-  "zh-TW": () => import("./locales/zh-TW/onboarding"),
-};
-
-const SETTINGS_LOCALE_LOADERS: Readonly<
-  Record<NonDefaultLocale, NamespaceResourceLoader>
-> = {
-  "zh-CN": () => import("./locales/zh-CN/settings"),
-  "zh-TW": () => import("./locales/zh-TW/settings"),
-};
-
-export function preloadOnboardingLocale(
-  locale: SupportedLocale,
+export function preloadCoreLocale(
+  locale: SupportedLocale | string,
 ): Promise<void> {
   if (locale === DEFAULT_LOCALE) return Promise.resolve();
-  return loadI18nextNamespaceLocale(
-    ONBOARDING_NAMESPACE,
-    locale,
-    ONBOARDING_LOCALE_LOADERS[locale],
-  );
+  return loadCoreLocaleBundle(locale);
 }
 
-export function preloadSettingsLocale(locale: SupportedLocale): Promise<void> {
+export function preloadOnboardingLocale(
+  locale: SupportedLocale | string,
+): Promise<void> {
   if (locale === DEFAULT_LOCALE) return Promise.resolve();
-  return loadI18nextNamespaceLocale(
-    SETTINGS_NAMESPACE,
-    locale,
-    SETTINGS_LOCALE_LOADERS[locale],
-  );
+  return loadI18nextNamespaceLocale(ONBOARDING_NAMESPACE, locale);
+}
+
+export function preloadSettingsLocale(
+  locale: SupportedLocale | string,
+): Promise<void> {
+  if (locale === DEFAULT_LOCALE) return Promise.resolve();
+  return loadI18nextNamespaceLocale(SETTINGS_NAMESPACE, locale);
 }
 
 function hasSeenOnboarding(): boolean {
@@ -53,8 +35,11 @@ function hasSeenOnboarding(): boolean {
   }
 }
 
-export function preloadInitialRouteLocale(locale: SupportedLocale): void {
+export function preloadInitialRouteLocale(
+  locale: SupportedLocale | string,
+): void {
   if (typeof window === "undefined" || locale === DEFAULT_LOCALE) return;
+  void preloadCoreLocale(locale);
   if (!hasSeenOnboarding()) {
     void preloadOnboardingLocale(locale);
   }

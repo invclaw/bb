@@ -50,16 +50,6 @@ const panelTabPresenterI18n = createAppI18n(
       terminal: "Terminal",
       newTab: "New tab",
     },
-    "zh-CN": {
-      browser: "浏览器",
-      terminal: "终端",
-      newTab: "新标签页",
-    },
-    "zh-TW": {
-      browser: "瀏覽器",
-      terminal: "終端機",
-      newTab: "新分頁",
-    },
   },
 );
 

@@ -18,24 +18,6 @@ const threadDeleteDialogI18n = createAppI18n("thread-delete-dialog", {
     childThreadsMany: "Their {childThreads} will be deleted too. ",
     cannotUndo: "This action cannot be undone.",
   },
-  "zh-CN": {
-    deleteOneTitle: "删除会话？",
-    deleteManyTitle: "删除 {count} 个会话？",
-    deleteOneConfirm: "删除会话",
-    deleteManyConfirm: "删除 {count} 个会话",
-    childThreadsSingle: "其下 {childThreads} 也将一并删除。 ",
-    childThreadsMany: "其下 {childThreads} 也将一并删除。 ",
-    cannotUndo: "此操作无法撤销。",
-  },
-  "zh-TW": {
-    deleteOneTitle: "刪除對話？",
-    deleteManyTitle: "刪除 {count} 個對話？",
-    deleteOneConfirm: "刪除對話",
-    deleteManyConfirm: "刪除 {count} 個對話",
-    childThreadsSingle: "其下 {childThreads} 也將一併刪除。 ",
-    childThreadsMany: "其下 {childThreads} 也將一併刪除。 ",
-    cannotUndo: "此操作無法復原。",
-  },
 });
 
 export interface ThreadDeleteDialogTarget {

@@ -27,18 +27,6 @@ const fixedTabsI18n = createAppI18n(
       changes: "Changes",
       showPanel: "Show {panel} panel",
     },
-    "zh-CN": {
-      info: "信息",
-      diff: "变更",
-      changes: "变更",
-      showPanel: "显示{panel}面板",
-    },
-    "zh-TW": {
-      info: "資訊",
-      diff: "變更",
-      changes: "變更",
-      showPanel: "顯示{panel}面板",
-    },
   },
 );
 

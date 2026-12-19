@@ -21,8 +21,6 @@ import { RouteNavigationCallbackContext } from "@/components/ui/app-route-anchor
 
 const sectionSidebarI18n = createAppI18n("section-sidebar", {
   en: { backToApp: "Back to app" },
-  "zh-CN": { backToApp: "返回应用" },
-  "zh-TW": { backToApp: "返回應用程式" },
 });
 
 export function SectionSidebarIcon({ name }: { name: IconName }) {

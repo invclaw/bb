@@ -19,18 +19,6 @@ const voiceInputButtonI18n = createAppI18n(
       startVoiceTooltip:
         "Start voice input · Right-click for voice preferences",
     },
-    "zh-CN": {
-      micWarningAria: "麦克风提醒：打开语音偏好设置",
-      rightClickAriaDesc: "右键单击或按 Shift+F10 打开语音偏好设置",
-      clickToOpenPrefs: "点击打开语音偏好设置。",
-      startVoiceTooltip: "开始语音输入 · 右键打开语音偏好设置",
-    },
-    "zh-TW": {
-      micWarningAria: "麥克風提醒：開啟語音偏好設定",
-      rightClickAriaDesc: "按一下右鍵或按 Shift+F10 開啟語音偏好設定",
-      clickToOpenPrefs: "點擊開啟語音偏好設定。",
-      startVoiceTooltip: "開始語音輸入 · 右鍵開啟語音偏好設定",
-    },
   },
 );
 

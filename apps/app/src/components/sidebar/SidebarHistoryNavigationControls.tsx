@@ -16,8 +16,6 @@ import { useRouteStateHistoryNavigation } from "@/lib/app-route-history";
 
 const sidebarHistoryNavI18n = createAppI18n("sidebar-history-nav", {
   en: { goBack: "Go back", goForward: "Go forward" },
-  "zh-CN": { goBack: "后退", goForward: "前进" },
-  "zh-TW": { goBack: "返回上一頁", goForward: "前往下一頁" },
 });
 
 interface SidebarHistoryNavigationControlsProps {

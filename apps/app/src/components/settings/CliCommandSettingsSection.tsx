@@ -38,44 +38,6 @@ const cliCommandI18n = createAppI18n(
       shadowedOther:
         "Another bb at {path} comes first on your PATH. Remove it to install this one.",
     },
-    "zh-CN": {
-      sectionTitle: "命令行工具",
-      installedBadge: "已安装",
-      install: "安装",
-      remove: "卸载",
-      installAria: "安装 {label}",
-      removeAria: "卸载 {label}",
-      installedOnPath:
-        "已安装至 {path}。你可以在任何终端控制 bb，Claude Code、Codex 等外部智能体也可以直接调用。",
-      installedNotOnPath:
-        "已安装至 {path}，但其目录不在 PATH 环境变量中。请将该目录加入 PATH 以便在外部终端使用 bb。",
-      notInstalled:
-        "安装供外部终端使用的 bb CLI，让你和 Claude Code、Codex 等外部智能体都能在任何终端控制 bb（bb 内部会话已自带该命令）。",
-      shadowedNpm: "已通过 npm 安装在 {path}，可在外部直接使用。",
-      shadowedMachine:
-        "此电脑上的 bb 机器在 {path} 添加了可能指向旧版本的 bb，点击“安装”将其替换为当前版本。",
-      shadowedOther:
-        "PATH 中位于更前位置的 {path} 存在另一个 bb，请先将其移除后再安装当前版本。",
-    },
-    "zh-TW": {
-      sectionTitle: "命令列工具",
-      installedBadge: "已安裝",
-      install: "安裝",
-      remove: "移除",
-      installAria: "安裝 {label}",
-      removeAria: "移除 {label}",
-      installedOnPath:
-        "已安裝至 {path}。你可以在任何終端機控制 bb，Claude Code、Codex 等外部代理也可以直接呼叫。",
-      installedNotOnPath:
-        "已安裝至 {path}，但其資料夾不在 PATH 環境變數中。請將該資料夾加入 PATH 以便在外部終端機使用 bb。",
-      notInstalled:
-        "安裝供外部終端機使用的 bb CLI，讓你與 Claude Code、Codex 等外部代理都能在任何終端機控制 bb（bb 內部對話已內建此命令）。",
-      shadowedNpm: "已透過 npm 安裝於 {path}，可在外部直接使用。",
-      shadowedMachine:
-        "此電腦上的 bb 節點在 {path} 新增了可能指向舊版的 bb，點擊「安裝」將其替換為目前版本。",
-      shadowedOther:
-        "PATH 中順位較前的 {path} 存在另一個 bb，請先將其移除後再安裝目前版本。",
-    },
   },
 );
 

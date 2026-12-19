@@ -46,40 +46,6 @@ const cliSkillsI18n = createAppI18n(
       installAria: "Install {label}",
       installedToast: "Installed the bb CLI skills on {hosts}",
     },
-    "zh-CN": {
-      sectionTitle: "技能",
-      label: "bb CLI 技能",
-      connectedDesc:
-        "安装到 ~/.agents/skills 与 ~/.claude/skills，以便 bb 外部的智能体也能熟练调用 bb CLI。",
-      disconnectedDesc:
-        "请先连接一台机器，以将其安装到 ~/.agents/skills 与 ~/.claude/skills。",
-      installed: "已安装",
-      installedOnMany: "已在 {count} 台机器上安装",
-      installedOnSome: "已在 {installed}/{total} 台机器上安装",
-      outOfDate: "可更新",
-      notInstalled: "未安装",
-      install: "安装",
-      installing: "正在安装…",
-      installAria: "安装 {label}",
-      installedToast: "已在 {hosts} 上安装 bb CLI 技能",
-    },
-    "zh-TW": {
-      sectionTitle: "技能",
-      label: "bb CLI 技能",
-      connectedDesc:
-        "安裝至 ~/.agents/skills 與 ~/.claude/skills，以便 bb 外部的代理也能呼叫 bb CLI。",
-      disconnectedDesc:
-        "請先連接一台電腦，以將其安裝至 ~/.agents/skills 與 ~/.claude/skills。",
-      installed: "已安裝",
-      installedOnMany: "已在 {count} 台電腦上安裝",
-      installedOnSome: "已在 {installed}/{total} 台電腦上安裝",
-      outOfDate: "可更新",
-      notInstalled: "未安裝",
-      install: "安裝",
-      installing: "正在安裝…",
-      installAria: "安裝 {label}",
-      installedToast: "已在 {hosts} 上安裝 bb CLI 技能",
-    },
   },
 );
 

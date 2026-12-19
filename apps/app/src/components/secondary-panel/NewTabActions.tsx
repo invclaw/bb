@@ -79,18 +79,6 @@ const newTabActionsI18n = createAppI18n(
       startTerminal: "Start terminal",
       reorder: "Reorder {label}",
     },
-    "zh-CN": {
-      actions: "快捷操作",
-      openBrowser: "打开浏览器",
-      startTerminal: "启动终端",
-      reorder: "排序 {label}",
-    },
-    "zh-TW": {
-      actions: "快捷操作",
-      openBrowser: "開啟瀏覽器",
-      startTerminal: "啟動終端機",
-      reorder: "排序 {label}",
-    },
   },
 );
 

@@ -26,28 +26,6 @@ const threadArchiveDialogI18n = createAppI18n("thread-archive-dialog", {
     cancel: "Cancel",
     archive: "Archive",
   },
-  "zh-CN": {
-    archiveOneTitle: "归档会话？",
-    archiveManyTitle: "归档 {count} 个会话？",
-    stopsRunningWork: "这将停止当前正在运行的任务。",
-    childThreadsSingle:
-      "其下 {childThreads} 也将一并归档。归档后的会话仍可查看并随时取消归档。",
-    childThreadsMany:
-      "其下 {childThreads} 也将一并归档。归档后的会话仍可查看并随时取消归档。",
-    cancel: "取消",
-    archive: "归档",
-  },
-  "zh-TW": {
-    archiveOneTitle: "封存對話？",
-    archiveManyTitle: "封存 {count} 個對話？",
-    stopsRunningWork: "這將停止目前執行中的工作。",
-    childThreadsSingle:
-      "其下 {childThreads} 也將一併封存。封存後的對話仍可檢視並隨時取消封存。",
-    childThreadsMany:
-      "其下 {childThreads} 也將一併封存。封存後的對話仍可檢視並隨時取消封存。",
-    cancel: "取消",
-    archive: "封存",
-  },
 });
 
 export interface ThreadArchiveDialogTarget {

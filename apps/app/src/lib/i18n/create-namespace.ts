@@ -17,14 +17,21 @@ import {
   registerI18nextCatalogs,
   registerI18nextNamespace,
 } from "./i18next";
+import { resolveLocalePackLookupChain } from "./locale-packs";
 
 export type NonDefaultLocale = Exclude<SupportedLocale, typeof DEFAULT_LOCALE>;
 
-export type LocalePackLoaders<Messages extends Record<string, string>> = {
-  readonly [L in NonDefaultLocale]: () => Promise<{
-    readonly default: Messages;
-  }>;
-};
+export type LocalePackLoaders<Messages extends Record<string, string>> =
+  Readonly<
+    Partial<
+      Record<
+        string,
+        () => Promise<{
+          readonly default: Partial<Messages>;
+        }>
+      >
+    >
+  >;
 
 export type TranslateFn<Messages extends Record<string, string>> = (
   key: keyof Messages & string,
@@ -57,7 +64,7 @@ export function createI18nNamespace<
 >(
   ns: string,
   defaultMessages: Messages,
-  loaders: LocalePackLoaders<Record<keyof Messages, string>>,
+  loaders?: LocalePackLoaders<Record<keyof Messages, string>>,
 ): I18nNamespace<Record<keyof Messages, string>> {
   type NormalizedMessages = Record<keyof Messages, string>;
   const normalizedDefault = defaultMessages as NormalizedMessages;
@@ -71,10 +78,16 @@ export function createI18nNamespace<
       return Promise.resolve(normalizedDefault);
     }
     return loadI18nextNamespaceLocale(ns, locale).then(() => {
-      const bundle = appI18next.getResourceBundle(locale, ns) as
-        | NormalizedMessages
-        | undefined;
-      return bundle ?? normalizedDefault;
+      for (const candidate of resolveLocalePackLookupChain(locale)) {
+        if (candidate === DEFAULT_LOCALE) break;
+        const bundle = appI18next.getResourceBundle(candidate, ns) as
+          | Partial<NormalizedMessages>
+          | undefined;
+        if (bundle !== undefined) {
+          return { ...normalizedDefault, ...bundle };
+        }
+      }
+      return normalizedDefault;
     });
   }
 
@@ -136,8 +149,6 @@ export function useNamespaceI18n<Messages extends Record<string, string>>(
 
 export type AppI18nCatalog<Messages extends Record<string, string>> = {
   readonly en: Messages;
-} & {
-  readonly [L in NonDefaultLocale]: Record<keyof Messages, string>;
 } & {
   readonly [locale: string]:
     | Partial<Record<keyof Messages, string>>

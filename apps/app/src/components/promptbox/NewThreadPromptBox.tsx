@@ -161,20 +161,6 @@ const newThreadPromptI18n = createAppI18n(
       loadingModels: "Loading models...",
       submitEnter: "Submit (Enter)",
     },
-    "zh-CN": {
-      askAnything: "输入任意任务。",
-      askAnythingProject: "输入任意任务，输入 @ 引用文件、文件夹或分组",
-      submitting: "正在提交...",
-      loadingModels: "正在加载模型...",
-      submitEnter: "发送 (Enter)",
-    },
-    "zh-TW": {
-      askAnything: "輸入任意任務。",
-      askAnythingProject: "輸入任意任務，輸入 @ 引用檔案、資料夾或分組",
-      submitting: "正在送出...",
-      loadingModels: "正在載入模型...",
-      submitEnter: "傳送 (Enter)",
-    },
   },
 );
 

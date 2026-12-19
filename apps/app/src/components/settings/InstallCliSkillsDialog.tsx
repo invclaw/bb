@@ -40,36 +40,6 @@ const installCliSkillsI18n = createAppI18n(
       installing: "Installing…",
       install: "Install",
     },
-    "zh-CN": {
-      installed: "已安装",
-      outdated: "需更新",
-      missing: "未安装",
-      disconnected: "未连接",
-      title: "安装 bb CLI 技能",
-      multiDesc:
-        "选择要安装技能的设备。所选设备会将技能写入 ~/.agents/skills 与 ~/.claude/skills，并覆盖已有同名副本。",
-      singleDesc:
-        "技能将安装到 {host} 的 ~/.agents/skills 与 ~/.claude/skills 目录中，并覆盖已有同名副本。",
-      selectedMachineFallback: "所选设备",
-      cancel: "取消",
-      installing: "正在安装…",
-      install: "安装",
-    },
-    "zh-TW": {
-      installed: "已安裝",
-      outdated: "需更新",
-      missing: "未安裝",
-      disconnected: "未連線",
-      title: "安裝 bb CLI 技能",
-      multiDesc:
-        "選擇要安裝技能的裝置。所選裝置會將技能寫入 ~/.agents/skills 與 ~/.claude/skills，並覆蓋既有同名副本。",
-      singleDesc:
-        "技能將安裝至 {host} 的 ~/.agents/skills 與 ~/.claude/skills 目錄中，並覆蓋既有同名副本。",
-      selectedMachineFallback: "所選裝置",
-      cancel: "取消",
-      installing: "正在安裝…",
-      install: "安裝",
-    },
   },
 );
 

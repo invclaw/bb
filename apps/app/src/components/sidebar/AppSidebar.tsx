@@ -103,8 +103,6 @@ interface AppSidebarProps {
 
 const appSidebarI18n = createAppI18n("app-sidebar", {
   en: { settings: "Settings" },
-  "zh-CN": { settings: "设置" },
-  "zh-TW": { settings: "設定" },
 });
 
 export function AppSidebar({

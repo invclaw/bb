@@ -10,20 +10,6 @@ const childThreadCopyI18n = createAppI18n("child-thread-copy", {
     countPlural: "{count} child threads",
     andCount: "and {countLabel}",
   },
-  "zh-CN": {
-    singularNoun: "个子会话",
-    pluralNoun: "个子会话",
-    countSingular: "{count} 个子会话",
-    countPlural: "{count} 个子会话",
-    andCount: "以及 {countLabel}",
-  },
-  "zh-TW": {
-    singularNoun: "個子對話",
-    pluralNoun: "個子對話",
-    countSingular: "{count} 個子對話",
-    countPlural: "{count} 個子對話",
-    andCount: "以及 {countLabel}",
-  },
 });
 
 export function childThreadNoun(

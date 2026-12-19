@@ -26,28 +26,6 @@ const envImportDialogI18n = createAppI18n(
       cancel: "Cancel",
       import: "Import",
     },
-    "zh-CN": {
-      title: "从 .env 导入",
-      description:
-        "粘贴 .env 文件内容。同名现有变量将被替换；点击本节“保存”前不会实际写入。",
-      contentsAria: "环境变量文件内容",
-      commentsIgnored: "注释与空行会自动忽略。",
-      oneVariableFound: "已识别 1 个变量。",
-      manyVariablesFound: "已识别 {count} 个变量。",
-      cancel: "取消",
-      import: "导入",
-    },
-    "zh-TW": {
-      title: "從 .env 匯入",
-      description:
-        "貼上 .env 檔案內容。同名既有變數將被取代；點擊本區「儲存」前不會實際寫入。",
-      contentsAria: "環境變數檔案內容",
-      commentsIgnored: "註解與空白行會自動忽略。",
-      oneVariableFound: "已辨識 1 個變數。",
-      manyVariablesFound: "已辨識 {count} 個變數。",
-      cancel: "取消",
-      import: "匯入",
-    },
   },
 );
 

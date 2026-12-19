@@ -25,18 +25,6 @@ const sidebarFooterSettingsI18n = createAppI18n(
       reorderAria: "Reorder {label}",
       showInFooterAria: "Show {label} in footer",
     },
-    "zh-CN": {
-      label: "侧边栏底部栏",
-      description: "拖拽可调整按钮顺序。",
-      reorderAria: "调整 {label} 顺序",
-      showInFooterAria: "在底部栏显示 {label}",
-    },
-    "zh-TW": {
-      label: "側邊欄底部列",
-      description: "拖曳可調整按鈕順序。",
-      reorderAria: "調整 {label} 順序",
-      showInFooterAria: "在底部列顯示 {label}",
-    },
   },
 );
 

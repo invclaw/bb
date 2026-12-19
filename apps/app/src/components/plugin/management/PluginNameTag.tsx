@@ -18,16 +18,6 @@ const pluginTagI18n = createAppI18n(
       earlyAccess: "Early access",
       beta: "Beta",
     },
-    "zh-CN": {
-      experimental: "实验性",
-      earlyAccess: "抢先体验",
-      beta: "测试版",
-    },
-    "zh-TW": {
-      experimental: "實驗性",
-      earlyAccess: "搶先體驗",
-      beta: "測試版",
-    },
   },
 );
 

@@ -68,54 +68,6 @@ const providersSettingsI18n = createAppI18n(
       collapseTurnsDesc:
         "When a turn finishes, fold its work into one Worked for row and keep the final answer visible. Turn off collapsing to keep every step of a finished turn visible.",
     },
-    "zh-CN": {
-      asap: "尽快释放",
-      minutesCount: "{count} 分钟",
-      defaultSuffix: "（默认）",
-      actionsForAria: "{name} 操作",
-      defaultBadge: "默认",
-      unavailableBadge: "不可用",
-      disabledBadge: "已停用",
-      disable: "停用",
-      enable: "启用",
-      collapseFinishedTurnsAria: "折叠已完成的 {name} 轮次",
-      loadingProviders: "正在加载服务商…",
-      noProviders: "暂无可用服务商。请在“设置 → 插件”中安装服务商插件。",
-      configurationTitle: "运行配置",
-      fastTierLabel: "允许使用更快的推理服务层级",
-      fastTierDesc:
-        "关闭后，所有新轮次（包括排队消息和自动化任务）均使用默认服务层级。",
-      releaseIdleLabel: "释放空闲智能体会话",
-      releaseIdleDesc:
-        "停止空闲达到该时长的智能体进程以释放内存。会话历史仍会完整保留，并在你发送下一条消息时无缝恢复（每 5 分钟检查一次）。",
-      collapseTurnsHeading: "自动折叠已完成轮次",
-      collapseTurnsDesc:
-        "轮次结束后，将其工具执行过程折叠为一行耗时摘要，仅展开显示最终回复；关闭后则完整展开每一步操作。",
-    },
-    "zh-TW": {
-      asap: "盡快釋放",
-      minutesCount: "{count} 分鐘",
-      defaultSuffix: "（預設）",
-      actionsForAria: "{name} 操作",
-      defaultBadge: "預設",
-      unavailableBadge: "無法使用",
-      disabledBadge: "已停用",
-      disable: "停用",
-      enable: "啟用",
-      collapseFinishedTurnsAria: "摺疊已完成的 {name} 輪次",
-      loadingProviders: "正在載入服務商…",
-      noProviders: "尚無可用服務商。請在「設定 → 外掛」中安裝服務商外掛。",
-      configurationTitle: "執行設定",
-      fastTierLabel: "允許使用更快的推論服務層級",
-      fastTierDesc:
-        "關閉後，所有新輪次（包含排隊訊息與自動化任務）皆使用預設服務層級。",
-      releaseIdleLabel: "釋放閒置代理工作階段",
-      releaseIdleDesc:
-        "停止閒置達此時長的代理程序以釋放記憶體。對話歷史仍會完整保留，並在你傳送下一則訊息時接續執行（每 5 分鐘檢查一次）。",
-      collapseTurnsHeading: "自動摺疊已完成輪次",
-      collapseTurnsDesc:
-        "輪次結束後，將其工具執行過程摺疊為一行耗時摘要，僅展開顯示最終回覆；關閉後則完整展開每一步操作。",
-    },
   },
 );
 

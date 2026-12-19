@@ -29,42 +29,6 @@ const mobileAppI18n = createAppI18n("components-settings-mobile-app-section", {
       "Release details are unavailable. You can still download the APK.",
     downloadAndroidApk: "Download Android APK",
   },
-  "zh-CN": {
-    downloadsAria: "移动应用下载",
-    iosDesc: "通过 TestFlight 获取。",
-    iosBodyPrefix: "先安装",
-    iosBodySuffix: "，再加入 bb 测试版计划即可在 iPhone 上安装应用。",
-    joinIosTestFlight: "加入 iOS TestFlight",
-    androidDesc: "Android 手机安装包直接下载。",
-    androidBody1:
-      "下载 APK 并在手机上打开安装。如系统弹出提示，请允许浏览器安装未知来源应用。",
-    androidBody2: "Google Play 上架审核中，当前可随时回到此页面获取新版本。",
-    versionLabel: "版本号",
-    buildFormat: "{version}（构建号 {build}）",
-    updatedLabel: "更新时间",
-    downloadSizeLabel: "安装包大小",
-    checkingRelease: "正在检查最新版本…",
-    releaseUnavailable: "暂时无法获取版本详情，你仍可直接下载 APK。",
-    downloadAndroidApk: "下载 Android APK",
-  },
-  "zh-TW": {
-    downloadsAria: "行動應用程式下載",
-    iosDesc: "透過 TestFlight 提供。",
-    iosBodyPrefix: "先安裝",
-    iosBodySuffix: "，再加入 bb 測試計畫即可在 iPhone 上安裝應用程式。",
-    joinIosTestFlight: "加入 iOS TestFlight",
-    androidDesc: "Android 手機安裝檔直接下載。",
-    androidBody1:
-      "下載 APK 並在手機上開啟安裝。若系統彈出提示，請允許從瀏覽器安裝應用程式。",
-    androidBody2: "Google Play 上架審核中，目前可隨時回到此頁面取得新版本。",
-    versionLabel: "版本",
-    buildFormat: "{version}（組建 {build}）",
-    updatedLabel: "更新日期",
-    downloadSizeLabel: "下載大小",
-    checkingRelease: "正在檢查最新版本…",
-    releaseUnavailable: "暫時無法取得版本詳情，你仍可直接下載 APK。",
-    downloadAndroidApk: "下載 Android APK",
-  },
 });
 
 export function MobileAppSection() {

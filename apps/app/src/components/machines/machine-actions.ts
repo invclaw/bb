@@ -51,22 +51,6 @@ const machineActionsI18n = createAppI18n(
       moveServerHere: "Move server here",
       removeMachine: "Remove machine",
     },
-    "zh-CN": {
-      rename: "重命名",
-      reconnect: "重新连接",
-      retryingUpdate: "正在重试更新…",
-      retryUpdate: "重试更新",
-      moveServerHere: "将服务端迁移至此",
-      removeMachine: "移除机器",
-    },
-    "zh-TW": {
-      rename: "重新命名",
-      reconnect: "重新連線",
-      retryingUpdate: "正在重試更新…",
-      retryUpdate: "重試更新",
-      moveServerHere: "將伺服器轉移至此",
-      removeMachine: "移除電腦",
-    },
   },
 );
 

@@ -137,22 +137,6 @@ const sshHostsSettingsI18n = createAppI18n("views-settings-view", {
     save: "Save",
     clear: "Clear",
   },
-  "zh-CN": {
-    title: "通过 SSH 使用 VS Code",
-    description:
-      "输入当前电脑 SSH 配置文件中的 Host 别名。需要安装 VS Code 与 Remote-SSH 插件，仅保存在当前浏览器中。",
-    hostAria: "{name} SSH 主机别名",
-    save: "保存",
-    clear: "清除",
-  },
-  "zh-TW": {
-    title: "透過 SSH 使用 VS Code",
-    description:
-      "輸入此電腦 SSH 設定檔中的 Host 別名。需要安裝 VS Code 與 Remote-SSH 擴充功能，僅儲存在此瀏覽器中。",
-    hostAria: "{name} SSH 主機別名",
-    save: "儲存",
-    clear: "清除",
-  },
 });
 
 const LOCAL_EDITOR_INTEGRATION_DOCS_URL =

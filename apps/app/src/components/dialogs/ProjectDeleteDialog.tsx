@@ -25,16 +25,6 @@ const projectDeleteI18n = createAppI18n(
         'Remove "{name}" and all of its threads? This cannot be undone.',
       confirm: "Remove project",
     },
-    "zh-CN": {
-      title: "移除项目？",
-      description: "确定移除“{name}”及其所有会话？此操作不可撤销。",
-      confirm: "移除项目",
-    },
-    "zh-TW": {
-      title: "移除專案？",
-      description: "確定移除「{name}」及其所有對話？此操作無法復原。",
-      confirm: "移除專案",
-    },
   },
 );
 

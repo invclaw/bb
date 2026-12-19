@@ -9,8 +9,6 @@ import { useAppCommandShortcut } from "@/components/commands/AppCommandProvider"
 
 const navRailSettingsButtonI18n = createAppI18n("nav-rail-settings-button", {
   en: { settings: "Settings" },
-  "zh-CN": { settings: "设置" },
-  "zh-TW": { settings: "設定" },
 });
 
 export function NavRailSettingsButton({

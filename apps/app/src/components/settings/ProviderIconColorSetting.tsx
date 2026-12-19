@@ -34,18 +34,6 @@ const providerIconColorI18n = createAppI18n(
       color: "Color",
       monochrome: "Monochrome",
     },
-    "zh-CN": {
-      label: "服务商图标",
-      description: "以品牌彩色或单色显示服务商图标。",
-      color: "彩色",
-      monochrome: "单色",
-    },
-    "zh-TW": {
-      label: "服務商圖示",
-      description: "以品牌彩色或單色顯示服務商圖示。",
-      color: "彩色",
-      monochrome: "單色",
-    },
   },
 );
 

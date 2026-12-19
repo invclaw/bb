@@ -49,20 +49,6 @@ const threadActionsMenuI18n = createAppI18n(
       actionsForThreads: "Actions for {threads}",
       threadsSelected: "{threads} selected",
     },
-    "zh-CN": {
-      menuLabel: "会话操作",
-      oneThread: "1 个会话",
-      manyThreads: "{count} 个会话",
-      actionsForThreads: "{threads}的操作",
-      threadsSelected: "已选择 {threads}",
-    },
-    "zh-TW": {
-      menuLabel: "對話操作",
-      oneThread: "1 個對話",
-      manyThreads: "{count} 個對話",
-      actionsForThreads: "{threads}的操作",
-      threadsSelected: "已選擇 {threads}",
-    },
   },
 );
 

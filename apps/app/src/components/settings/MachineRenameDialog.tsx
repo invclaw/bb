@@ -22,18 +22,6 @@ const machineRenameI18n = createAppI18n(
       machineNameAria: "Machine name",
       submit: "Rename machine",
     },
-    "zh-CN": {
-      title: "重命名设备",
-      description: "为 {name} 输入新名称。",
-      machineNameAria: "设备名称",
-      submit: "重命名设备",
-    },
-    "zh-TW": {
-      title: "重新命名裝置",
-      description: "為 {name} 輸入新名稱。",
-      machineNameAria: "裝置名稱",
-      submit: "重新命名裝置",
-    },
   },
 );
 

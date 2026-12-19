@@ -12,8 +12,6 @@ const sidebarNavigationCustomizeI18n = createAppI18n(
   "sidebar-navigation-customize",
   {
     en: { sidebarNavigation: "Sidebar navigation" },
-    "zh-CN": { sidebarNavigation: "侧边栏导航" },
-    "zh-TW": { sidebarNavigation: "側邊欄導覽" },
   },
 );
 

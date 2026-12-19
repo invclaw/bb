@@ -33,22 +33,6 @@ const footerCustomizeI18n = createAppI18n(
       removeFromFooter: "Remove {label} from footer",
       addToFooter: "Add {label} to footer",
     },
-    "zh-CN": {
-      footerIcons: "底栏图标",
-      moreMenu: "更多菜单",
-      moreMenuItems: "更多菜单项",
-      reorderItem: "调整 {label} 顺序",
-      removeFromFooter: "从底栏移除 {label}",
-      addToFooter: "将 {label} 添加到底栏",
-    },
-    "zh-TW": {
-      footerIcons: "底部工具列圖示",
-      moreMenu: "更多選單",
-      moreMenuItems: "更多選單項目",
-      reorderItem: "調整 {label} 順序",
-      removeFromFooter: "從底部工具列移除 {label}",
-      addToFooter: "將 {label} 加入底部工具列",
-    },
   },
 );
 

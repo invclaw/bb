@@ -19,14 +19,6 @@ const panelToggleI18n = createAppI18n(
       enterFullScreen: "Full Screen",
       exitFullScreen: "Exit Full Screen",
     },
-    "zh-CN": {
-      enterFullScreen: "全屏",
-      exitFullScreen: "退出全屏",
-    },
-    "zh-TW": {
-      enterFullScreen: "全螢幕",
-      exitFullScreen: "離開全螢幕",
-    },
   },
 );
 

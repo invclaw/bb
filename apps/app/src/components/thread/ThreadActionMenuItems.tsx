@@ -241,8 +241,6 @@ function ThreadActionMenuRow({
 
 const threadActionMenuItemsI18n = createAppI18n("thread-action-menu-items", {
   en: { back: "Back" },
-  "zh-CN": { back: "返回" },
-  "zh-TW": { back: "返回" },
 });
 
 function ThreadActionDrawerStep({

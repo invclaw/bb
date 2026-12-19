@@ -10,14 +10,6 @@ const footerCustomizeHeaderI18n = createAppI18n(
       customizeFooter: "Customize footer",
       done: "Done",
     },
-    "zh-CN": {
-      customizeFooter: "自定义底栏",
-      done: "完成",
-    },
-    "zh-TW": {
-      customizeFooter: "自訂底部工具列",
-      done: "完成",
-    },
   },
 );
 

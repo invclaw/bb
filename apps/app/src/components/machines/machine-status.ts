@@ -15,26 +15,6 @@ const machineStatusI18n = createAppI18n("components-machines-machine-status", {
     cleanupFailed: "Cleanup failed",
     lastSeen: "last seen {time}",
   },
-  "zh-CN": {
-    online: "在线",
-    offline: "离线",
-    paused: "已暂停",
-    pausing: "暂停中",
-    resuming: "恢复中",
-    removing: "移除中",
-    cleanupFailed: "清理失败",
-    lastSeen: "上次在线：{time}",
-  },
-  "zh-TW": {
-    online: "線上",
-    offline: "離線",
-    paused: "已暫停",
-    pausing: "暫停中",
-    resuming: "恢復中",
-    removing: "移除中",
-    cleanupFailed: "清理失敗",
-    lastSeen: "上次在線：{time}",
-  },
 });
 
 export function machinePhaseLabel(

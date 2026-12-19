@@ -124,8 +124,4 @@ export type OnboardingMessages = Record<
 export const onboardingI18n = createI18nNamespace(
   ONBOARDING_NAMESPACE,
   EN_ONBOARDING_MESSAGES,
-  {
-    "zh-CN": () => import("./locales/zh-CN/onboarding"),
-    "zh-TW": () => import("./locales/zh-TW/onboarding"),
-  },
 );

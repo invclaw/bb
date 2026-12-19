@@ -13,14 +13,6 @@ const splitDimmingI18n = createAppI18n(
       label: "Fade inactive splits",
       description: "Fade out splits that do not have focus.",
     },
-    "zh-CN": {
-      label: "淡化未聚焦分屏",
-      description: "降低当前未获得焦点的分屏面板亮度。",
-    },
-    "zh-TW": {
-      label: "淡化未聚焦分割窗格",
-      description: "降低目前未取得焦點的分割窗格亮度。",
-    },
   },
 );
 

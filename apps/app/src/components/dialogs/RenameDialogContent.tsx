@@ -34,28 +34,6 @@ const renameDialogI18n = createAppI18n(
       entityThread: "thread",
       entitySection: "section",
     },
-    "zh-CN": {
-      emptyError: "{entityCap}名称不能为空。",
-      title: "重命名{entity}",
-      description: "为此{entity}输入新名称。",
-      inputAria: "{entityCap}名称",
-      submit: "重命名{entity}",
-      entityProject: "项目",
-      entityMachine: "机器",
-      entityThread: "会话",
-      entitySection: "分组",
-    },
-    "zh-TW": {
-      emptyError: "{entityCap}名稱不能為空。",
-      title: "重新命名{entity}",
-      description: "為此{entity}輸入新名稱。",
-      inputAria: "{entityCap}名稱",
-      submit: "重新命名{entity}",
-      entityProject: "專案",
-      entityMachine: "電腦",
-      entityThread: "對話",
-      entitySection: "分組",
-    },
   },
 );
 

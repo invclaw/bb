@@ -26,14 +26,6 @@ const workingIndicatorI18n = createAppI18n(
       thinking: "Thinking…",
       working: "Working...",
     },
-    "zh-CN": {
-      thinking: "思考中…",
-      working: "执行中...",
-    },
-    "zh-TW": {
-      thinking: "思考中…",
-      working: "執行中...",
-    },
   },
 );
 

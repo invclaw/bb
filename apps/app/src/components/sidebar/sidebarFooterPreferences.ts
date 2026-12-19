@@ -51,16 +51,6 @@ const sidebarFooterPrefsI18n = createAppI18n(
       mobileApps: "Mobile apps",
       reportBug: "Report a bug",
     },
-    "zh-CN": {
-      settings: "设置",
-      mobileApps: "移动应用",
-      reportBug: "反馈问题",
-    },
-    "zh-TW": {
-      settings: "設定",
-      mobileApps: "行動版應用程式",
-      reportBug: "回報問題",
-    },
   },
 );
 

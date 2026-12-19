@@ -17,24 +17,6 @@ const toolsNavI18n = createAppI18n("components-tools-tools-navigation", {
     browsePlugins: "Browse plugins",
     installedPlugins: "Installed plugins",
   },
-  "zh-CN": {
-    plugins: "插件",
-    createAPlugin: "创建插件",
-    installed: "已安装",
-    browse: "浏览",
-    pluginFallback: "插件",
-    browsePlugins: "浏览插件",
-    installedPlugins: "已安装插件",
-  },
-  "zh-TW": {
-    plugins: "外掛",
-    createAPlugin: "建立外掛",
-    installed: "已安裝",
-    browse: "瀏覽",
-    pluginFallback: "外掛",
-    browsePlugins: "瀏覽外掛",
-    installedPlugins: "已安裝外掛",
-  },
 });
 
 const PLUGINS_SECTION = { label: "Plugins", to: getPluginsRoutePath() };

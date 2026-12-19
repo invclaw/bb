@@ -14,20 +14,6 @@ const mentionCandidatesI18n = createAppI18n("hooks-prompt-mention-candidates", {
     threadStorage: "Thread storage",
     folder: "Folder",
   },
-  "zh-CN": {
-    threads: "会话",
-    projects: "项目",
-    sections: "分组",
-    threadStorage: "会话存储",
-    folder: "文件夹",
-  },
-  "zh-TW": {
-    threads: "對話",
-    projects: "專案",
-    sections: "分組",
-    threadStorage: "對話儲存空間",
-    folder: "資料夾",
-  },
 });
 
 type ThreadMentionSuggestion = Extract<

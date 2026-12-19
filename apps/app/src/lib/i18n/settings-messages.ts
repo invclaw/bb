@@ -206,8 +206,4 @@ export type SettingsMessages = Record<
 export const settingsI18n = createI18nNamespace(
   SETTINGS_NAMESPACE,
   EN_SETTINGS_MESSAGES,
-  {
-    "zh-CN": () => import("./locales/zh-CN/settings"),
-    "zh-TW": () => import("./locales/zh-TW/settings"),
-  },
 );

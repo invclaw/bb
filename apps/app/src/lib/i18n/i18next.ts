@@ -1,61 +1,38 @@
 import i18next, { type i18n as I18nInstance } from "i18next";
 import { initReactI18next } from "react-i18next";
 import { DEFAULT_LOCALE, type SupportedLocale } from "@bb/domain";
+import {
+  fetchCoreLocaleBundle,
+  fetchNamespacePack,
+  getDiscoveredNamespaceLoaders,
+  isDefaultLocaleTag,
+  resolveCoreBundleLoader,
+  resolveLocalePackLookupChain,
+  resolveNamespacePackLoader,
+  type NamespaceLoaderMap,
+  type NamespaceResourceLoader,
+} from "./locale-packs";
 
-export type NamespaceResourceLoader = () => Promise<{
-  readonly default: Record<string, string>;
-}>;
-
-export type NamespaceLoaderMap = Readonly<
-  Partial<Record<string, NamespaceResourceLoader>>
->;
+export type { NamespaceLoaderMap, NamespaceResourceLoader };
 
 const namespaceLoaders = new Map<string, NamespaceLoaderMap>();
-const inflightLoads = new Map<string, Promise<Record<string, string>>>();
+const loadedCoreLocales = new Set<string>();
+const resourceListeners = new Set<() => void>();
 
-function fetchNamespaceBundle(
-  ns: string,
-  locale: string,
-  explicitLoader?: NamespaceResourceLoader,
-): Promise<Record<string, string> | null> {
-  if (locale === DEFAULT_LOCALE) {
-    return Promise.resolve(null);
-  }
-  if (appI18next.hasResourceBundle(locale, ns)) {
-    const existing = appI18next.getResourceBundle(locale, ns) as
-      | Record<string, string>
-      | undefined;
-    return Promise.resolve(existing ?? null);
-  }
-  const cacheKey = `${locale}:${ns}`;
-  const existingRequest = inflightLoads.get(cacheKey);
-  if (existingRequest !== undefined) {
-    return existingRequest;
-  }
-  const loader = explicitLoader ?? namespaceLoaders.get(ns)?.[locale];
-  if (loader === undefined) {
-    return Promise.resolve(null);
-  }
-  const request = loader().then(
-    (module) => {
-      inflightLoads.delete(cacheKey);
-      appI18next.addResourceBundle(locale, ns, module.default, true, true);
-      return module.default;
-    },
-    (error: unknown) => {
-      inflightLoads.delete(cacheKey);
-      throw error;
-    },
-  );
-  inflightLoads.set(cacheKey, request);
-  return request;
+let resourceVersion = 0;
+let latestRequestedLocale: string = DEFAULT_LOCALE;
+let localeSyncEpoch = 0;
+
+function notifyI18nResourceListeners(): void {
+  resourceVersion += 1;
+  resourceListeners.forEach((listener) => listener());
 }
 
 export const appI18next: I18nInstance = i18next.createInstance();
 
 void appI18next.use(initReactI18next).init({
   lng: DEFAULT_LOCALE,
-  fallbackLng: DEFAULT_LOCALE,
+  fallbackLng: (code: string) => [...resolveLocalePackLookupChain(code)],
   load: "currentOnly",
   ns: [],
   defaultNS: "common",
@@ -70,17 +47,66 @@ void appI18next.use(initReactI18next).init({
   react: {
     useSuspense: false,
     bindI18n: "languageChanged loaded",
-    bindI18nStore: "added",
+    bindI18nStore: "added removed",
   },
   initAsync: false,
 });
 
+appI18next.store.on("added", notifyI18nResourceListeners);
+appI18next.store.on("removed", (lng: unknown) => {
+  if (typeof lng === "string") {
+    loadedCoreLocales.delete(lng.toLowerCase());
+  }
+  notifyI18nResourceListeners();
+});
+
+function isLocaleRelevantToActiveLanguage(targetLocale: string): boolean {
+  const activeLocale = appI18next.language || latestRequestedLocale;
+  const targetKey = targetLocale.toLowerCase();
+  return resolveLocalePackLookupChain(activeLocale).some(
+    (candidate) => candidate.toLowerCase() === targetKey,
+  );
+}
+
+export function getI18nResourceVersion(): number {
+  return resourceVersion;
+}
+
+export function subscribeI18nResources(listener: () => void): () => void {
+  resourceListeners.add(listener);
+  return () => {
+    resourceListeners.delete(listener);
+  };
+}
+
+export function translateCoreNamespaceKey(
+  ns: string,
+  locale: string,
+  key: string,
+): string | undefined {
+  for (const candidate of resolveLocalePackLookupChain(locale)) {
+    const bundle = appI18next.getResourceBundle(candidate, ns) as
+      | Readonly<Record<string, unknown>>
+      | undefined;
+    if (bundle !== undefined && Object.hasOwn(bundle, key)) {
+      const value = bundle[key];
+      if (typeof value === "string" && value.length > 0) {
+        return value;
+      }
+    }
+  }
+  return undefined;
+}
+
 export function registerI18nextNamespace(
   ns: string,
   defaultMessages: Record<string, string>,
-  loaders: NamespaceLoaderMap,
+  loaders?: NamespaceLoaderMap,
 ): void {
-  namespaceLoaders.set(ns, loaders);
+  const discovered = getDiscoveredNamespaceLoaders(ns);
+  const merged: NamespaceLoaderMap =
+    loaders !== undefined ? { ...discovered, ...loaders } : discovered;
+  namespaceLoaders.set(ns, merged);
   appI18next.addResourceBundle(DEFAULT_LOCALE, ns, defaultMessages, true, true);
 }
 
@@ -102,16 +128,98 @@ export function loadI18nextNamespaceLocale(
   locale: SupportedLocale | string,
   explicitLoader?: NamespaceResourceLoader,
 ): Promise<void> {
-  return fetchNamespaceBundle(ns, locale, explicitLoader)
-    .then(() => {})
+  if (isDefaultLocaleTag(locale)) {
+    return Promise.resolve();
+  }
+  const registeredLoaders = namespaceLoaders.get(ns);
+  const resolved =
+    explicitLoader !== undefined
+      ? { locale, loader: explicitLoader }
+      : resolveNamespacePackLoader(ns, locale, registeredLoaders);
+  if (resolved === null) {
+    return Promise.resolve();
+  }
+  if (appI18next.hasResourceBundle(resolved.locale, ns)) {
+    return Promise.resolve();
+  }
+  return fetchNamespacePack(ns, locale, explicitLoader, registeredLoaders)
+    .then((result) => {
+      if (result === null) return;
+      const silent = !isLocaleRelevantToActiveLanguage(result.locale);
+      appI18next.addResourceBundle(
+        result.locale,
+        ns,
+        result.messages,
+        true,
+        true,
+        { silent },
+      );
+    })
+    .catch(() => {});
+}
+
+export function loadCoreLocaleBundle(
+  locale: SupportedLocale | string,
+): Promise<void> {
+  if (isDefaultLocaleTag(locale)) {
+    return Promise.resolve();
+  }
+  const resolved = resolveCoreBundleLoader(locale);
+  if (resolved === null) {
+    return Promise.resolve();
+  }
+  const canonicalKey = resolved.locale.toLowerCase();
+  if (loadedCoreLocales.has(canonicalKey)) {
+    return Promise.resolve();
+  }
+  return fetchCoreLocaleBundle(resolved.locale)
+    .then((result) => {
+      if (result === null) return;
+      const entries = Object.entries(result.bundle);
+      loadedCoreLocales.add(result.locale.toLowerCase());
+      if (entries.length === 0) return;
+
+      const shouldNotify = isLocaleRelevantToActiveLanguage(result.locale);
+      for (let index = 0; index < entries.length; index += 1) {
+        const entry = entries[index];
+        if (entry === undefined) continue;
+        const [ns, messages] = entry;
+        const isLast = index === entries.length - 1;
+        appI18next.addResourceBundle(result.locale, ns, messages, true, true, {
+          silent: !shouldNotify || !isLast,
+        });
+      }
+    })
     .catch(() => {});
 }
 
 export function syncI18nextLocale(locale: string): void {
+  localeSyncEpoch += 1;
+  const epoch = localeSyncEpoch;
+  latestRequestedLocale = locale;
+
   if (appI18next.language !== locale) {
-    void appI18next.changeLanguage(locale);
+    void appI18next.changeLanguage(locale).then(() => {
+      if (
+        epoch === localeSyncEpoch &&
+        appI18next.language !== latestRequestedLocale
+      ) {
+        void appI18next.changeLanguage(latestRequestedLocale);
+      }
+    });
   }
   if (typeof document !== "undefined") {
     document.documentElement.dir = appI18next.dir(locale);
+  }
+  if (!isDefaultLocaleTag(locale)) {
+    void loadCoreLocaleBundle(locale);
+  }
+}
+
+export function resetCoreLocaleBundleStateForTest(locale?: string): void {
+  if (locale === undefined) {
+    loadedCoreLocales.clear();
+  } else {
+    loadedCoreLocales.delete(locale.toLowerCase());
   }
 }

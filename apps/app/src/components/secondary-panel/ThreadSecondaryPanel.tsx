@@ -180,26 +180,6 @@ const secondaryPanelI18n = createAppI18n(
       panelViewUnavailable: "This panel view is unavailable.",
       resizePanel: "Resize thread and right panel",
     },
-    "zh-CN": {
-      hideRightPanel: "隐藏右侧面板",
-      removeSplit: "关闭分屏",
-      rightPanelViews: "右侧面板视图",
-      openNewTab: "打开新标签页",
-      openNewTabInPane: "在此窗格打开新标签页",
-      noFilePreviewContent: "暂无文件预览内容。",
-      panelViewUnavailable: "此面板视图暂不可用。",
-      resizePanel: "调整会话与右侧面板宽度",
-    },
-    "zh-TW": {
-      hideRightPanel: "隱藏右側面板",
-      removeSplit: "關閉分割窗格",
-      rightPanelViews: "右側面板檢視",
-      openNewTab: "開啟新分頁",
-      openNewTabInPane: "在此窗格開啟新分頁",
-      noFilePreviewContent: "尚無檔案預覽內容。",
-      panelViewUnavailable: "此面板檢視目前無法使用。",
-      resizePanel: "調整對話與右側面板寬度",
-    },
   },
 );
 

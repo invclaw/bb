@@ -53,22 +53,6 @@ const composerPluginActionsI18n = createAppI18n(
       automationMenu: "Automation",
       sendLaterDesc: "Schedule the current draft to send at a time you pick.",
     },
-    "zh-CN": {
-      morePluginActions: "更多插件操作",
-      pluginActionFailed: "插件操作失败",
-      promptsMenu: "提示词库…",
-      sendLaterMenu: "定时发送…",
-      automationMenu: "自动化任务",
-      sendLaterDesc: "指定时间定时发送当前草稿。",
-    },
-    "zh-TW": {
-      morePluginActions: "更多外掛操作",
-      pluginActionFailed: "外掛操作失敗",
-      promptsMenu: "提示詞庫…",
-      sendLaterMenu: "排程傳送…",
-      automationMenu: "自動化工作",
-      sendLaterDesc: "指定時間排程傳送目前草稿。",
-    },
   },
 );
 

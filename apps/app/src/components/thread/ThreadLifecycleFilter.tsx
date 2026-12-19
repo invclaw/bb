@@ -15,18 +15,6 @@ const lifecycleFilterI18n = createAppI18n(
       all: "All",
       keepAtLeastOne: "Keep at least one filter selected",
     },
-    "zh-CN": {
-      active: "进行中",
-      archived: "已归档",
-      all: "全部",
-      keepAtLeastOne: "请至少保留一个筛选项",
-    },
-    "zh-TW": {
-      active: "進行中",
-      archived: "已封存",
-      all: "全部",
-      keepAtLeastOne: "請至少保留一個篩選項目",
-    },
   },
 );
 

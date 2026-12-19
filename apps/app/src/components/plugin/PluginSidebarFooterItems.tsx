@@ -65,22 +65,6 @@ const pluginSidebarFooterI18n = createAppI18n(
       showFooter: "Show footer",
       hideFooter: "Hide footer",
     },
-    "zh-CN": {
-      hideFromFooter: "从底栏隐藏",
-      customizeFooter: "自定义底栏",
-      moreFooterActions: "更多底栏操作",
-      more: "更多",
-      showFooter: "显示底栏",
-      hideFooter: "隐藏底栏",
-    },
-    "zh-TW": {
-      hideFromFooter: "從底部工具列隱藏",
-      customizeFooter: "自訂底部工具列",
-      moreFooterActions: "更多底部工具列操作",
-      more: "更多",
-      showFooter: "顯示底部工具列",
-      hideFooter: "隱藏底部工具列",
-    },
   },
 );
 

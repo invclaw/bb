@@ -268,28 +268,6 @@ const appLayoutI18n = createAppI18n("components-layout-app-layout", {
     threads: "Threads",
     archived: "Archived",
   },
-  "zh-CN": {
-    toggleSidebar: "切换侧边栏",
-    settings: "设置",
-    automations: "自动化",
-    plugins: "插件",
-    projectSettings: "项目设置",
-    threadFallback: "会话",
-    threadWithId: "会话 {id}",
-    threads: "会话",
-    archived: "已归档",
-  },
-  "zh-TW": {
-    toggleSidebar: "切換側邊欄",
-    settings: "設定",
-    automations: "自動化",
-    plugins: "外掛",
-    projectSettings: "專案設定",
-    threadFallback: "對話",
-    threadWithId: "對話 {id}",
-    threads: "對話",
-    archived: "已封存",
-  },
 });
 
 function SidebarTriggerOverlay({

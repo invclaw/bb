@@ -258,14 +258,6 @@ const rootPanelToggleI18n = createAppI18n("views-root-compose-view", {
     hideRightPanel: "Hide right panel",
     showRightPanel: "Show right panel",
   },
-  "zh-CN": {
-    hideRightPanel: "隐藏右侧面板",
-    showRightPanel: "显示右侧面板",
-  },
-  "zh-TW": {
-    hideRightPanel: "隱藏右側面板",
-    showRightPanel: "顯示右側面板",
-  },
 });
 
 export function RootComposeRightPanelToggle({

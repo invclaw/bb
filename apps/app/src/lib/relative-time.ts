@@ -1,9 +1,10 @@
-import { DEFAULT_LOCALE, type SupportedLocale } from "@bb/domain";
+import { DEFAULT_LOCALE } from "@bb/domain";
+import { createAppI18n } from "@/lib/i18n/create-namespace";
 
 interface FormatRelativeTimeArgs {
   timestamp: number;
   now: number;
-  locale?: SupportedLocale;
+  locale?: string;
 }
 
 const MINUTE_MS = 60 * 1000;
@@ -11,14 +12,14 @@ const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const WEEK_MS = 7 * DAY_MS;
 
-const JUST_NOW_BY_LOCALE: Readonly<Record<SupportedLocale, string>> = {
-  en: "just now",
-  "zh-CN": "刚刚",
-  "zh-TW": "剛剛",
-};
+const relativeTimeI18n = createAppI18n("relative-time", {
+  en: {
+    justNow: "just now",
+  },
+});
 
 function formatLocalizedRelative(
-  locale: SupportedLocale,
+  locale: string,
   value: number,
   unit: Intl.RelativeTimeFormatUnit,
 ): string {
@@ -35,7 +36,7 @@ export function formatRelativeTime({
 }: FormatRelativeTimeArgs): string {
   const diffMs = now - timestamp;
   if (diffMs < MINUTE_MS) {
-    return JUST_NOW_BY_LOCALE[locale] ?? JUST_NOW_BY_LOCALE.en;
+    return relativeTimeI18n.translate(locale, "justNow");
   }
   if (locale === "en") {
     if (diffMs < HOUR_MS) {
@@ -97,7 +98,7 @@ export function formatRelativeTime({
 interface FormatScheduledTimeArgs {
   timestamp: number;
   now: number;
-  locale?: SupportedLocale;
+  locale?: string;
 }
 
 export function formatScheduledTime({

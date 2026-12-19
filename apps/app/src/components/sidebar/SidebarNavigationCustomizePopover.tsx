@@ -8,8 +8,6 @@ const sidebarNavigationCustomizePopoverI18n = createAppI18n(
   "sidebar-navigation-customize-popover",
   {
     en: { customizeNavigation: "Customize navigation" },
-    "zh-CN": { customizeNavigation: "自定义导航" },
-    "zh-TW": { customizeNavigation: "自訂導覽" },
   },
 );
 

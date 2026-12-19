@@ -23,28 +23,6 @@ const appLinksI18n = createAppI18n(
       revokeError: "Couldn't remove app link approval",
       tryAgain: "Try again.",
     },
-    "zh-CN": {
-      label: "外部应用链接",
-      description:
-        "BB 在通过其他应用打开 linear:// 等协议链接前会先询问确认。授权仅保存在当前设备，不会跨设备同步。",
-      loading: "加载中…",
-      empty: "当前没有设为“始终允许”的外部应用。",
-      alwaysAllowed: "始终允许",
-      removeApproval: "移除 {scheme} 授权",
-      revokeError: "无法移除外部应用链接授权",
-      tryAgain: "请重试。",
-    },
-    "zh-TW": {
-      label: "外部應用程式連結",
-      description:
-        "BB 在透過其他應用程式開啟 linear:// 等協定連結前會先詢問確認。授權僅儲存在目前裝置，不會跨裝置同步。",
-      loading: "載入中…",
-      empty: "目前沒有設為「始終允許」的外部應用程式。",
-      alwaysAllowed: "始終允許",
-      removeApproval: "移除 {scheme} 授權",
-      revokeError: "無法移除外部應用程式連結授權",
-      tryAgain: "請重試。",
-    },
   },
 );
 
