@@ -2,6 +2,7 @@
 
 import { createDeferredPromise } from "@bb/test-helpers";
 import type { AppLocalePreference } from "@bb/domain";
+import { createSharedTranslator } from "@bb/shared-ui/lib/document-locale";
 import { ThreadUnarchiveButton } from "@bb/shared-ui/thread-unarchive-button";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -695,5 +696,115 @@ describe("core locale bundle loading, batching, race protection, and fallback", 
       screen.getByRole("button", { name: "スレッドのアーカイブを解除" })
         .textContent,
     ).toBe("アーカイブ解除");
+  });
+
+  it("uses exact per-candidate host lookup so inline ja-JP wins over host ja/en while host ja wins over inline en", () => {
+    const ns = "shared-ui-host-precedence-test";
+    const enOnlyHostNs = "shared-ui-host-en-only-test";
+    appI18next.addResourceBundle(
+      "ja",
+      ns,
+      {
+        specific: "JA host",
+        general: "JA host general",
+      },
+      true,
+      true,
+    );
+    appI18next.addResourceBundle(
+      "en",
+      ns,
+      {
+        specific: "EN host",
+        general: "EN host general",
+      },
+      true,
+      true,
+    );
+    appI18next.addResourceBundle(
+      "en",
+      enOnlyHostNs,
+      { label: "EN host" },
+      true,
+      true,
+    );
+    registeredTestNamespaces.push(
+      { locale: "ja", ns },
+      { locale: "en", ns },
+      { locale: "en", ns: enOnlyHostNs },
+    );
+
+    const translator = createSharedTranslator(ns, {
+      en: {
+        specific: "EN inline",
+        general: "EN inline general",
+      },
+      "ja-JP": {
+        specific: "JA-JP inline",
+      },
+    });
+
+    expect(translator.translate("ja-JP", "specific")).toBe("JA-JP inline");
+    expect(translator.translate("ja-JP", "general")).toBe("JA host general");
+
+    const enOnlyTranslator = createSharedTranslator(enOnlyHostNs, {
+      en: { label: "EN inline" },
+      ja: { label: "JA inline" },
+    });
+    expect(enOnlyTranslator.translate("ja-JP", "label")).toBe("JA inline");
+  });
+
+  it("converges appI18next.language to en when syncI18nextLocale('en') fires while changeLanguage('ja') is still pending", async () => {
+    await appI18next.changeLanguage("en");
+    expect(appI18next.language).toBe("en");
+
+    const jaDeferred = createDeferredPromise<void>();
+    const originalChangeLanguage = appI18next.changeLanguage.bind(appI18next);
+    const spy = vi
+      .spyOn(appI18next, "changeLanguage")
+      .mockImplementation((lng, callback) => {
+        if (lng === "ja") {
+          return jaDeferred.promise.then(() =>
+            originalChangeLanguage(lng, callback),
+          );
+        }
+        return originalChangeLanguage(lng, callback);
+      });
+
+    try {
+      syncI18nextLocale("ja");
+      expect(appI18next.language).toBe("en");
+
+      syncI18nextLocale("en");
+
+      jaDeferred.resolve();
+      await vi.waitFor(() => {
+        expect(appI18next.language).toBe("en");
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(appI18next.language).toBe("en");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("throws on cross-kind runtime namespace collisions between createI18nNamespace and createAppI18n", () => {
+    createI18nNamespace("cross-kind-collision-route-first", {
+      title: "Route title",
+    });
+    expect(() =>
+      createAppI18n("cross-kind-collision-route-first", {
+        en: { title: "App title" },
+      }),
+    ).toThrow(/cross-kind-collision-route-first/);
+
+    createAppI18n("cross-kind-collision-app-first", {
+      en: { title: "App title" },
+    });
+    expect(() =>
+      createI18nNamespace("cross-kind-collision-app-first", {
+        title: "Route title",
+      }),
+    ).toThrow(/cross-kind-collision-app-first/);
   });
 });

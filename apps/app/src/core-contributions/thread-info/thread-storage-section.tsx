@@ -18,7 +18,6 @@ import {
 } from "@bb/shared-ui/info-list-more-row";
 import { InfoListRow } from "@bb/shared-ui/info-list-row";
 import { Input } from "@bb/shared-ui/input";
-import { experimental_createPluginI18n } from "@get-bb/plugin-sdk/app";
 import { isNonImeKey } from "@bb/shared-ui/lib/ime-keyboard";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { resolveRightPanelFileIconName } from "@bb/shared-ui/right-panel-file-visuals";
@@ -33,6 +32,7 @@ import {
   useThreadStorageBrowser,
   type ThreadStorageBrowserController,
 } from "@bb/shared-ui/use-thread-storage-browser";
+import { createSharedTranslator } from "@bb/shared-ui/lib/document-locale";
 
 const THREAD_STORAGE_FOLDER_CHILD_LIMIT = 5;
 
@@ -49,35 +49,20 @@ function threadStorageRowKey(row: ThreadStorageTreeRow): string {
 const STORAGE_SEARCH_BUTTON_CLASS =
   "flex size-5 shrink-0 items-center justify-center rounded text-subtle-foreground transition-colors hover:bg-state-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:pointer-coarse:-my-2 max-md:pointer-coarse:size-9";
 
-const threadStorageI18n = experimental_createPluginI18n({
-  en: {
-    moreCount: "{count} more",
-    openPath: "Open {path}",
-    openFileInTab: "Open file in tab",
-    threadStorage: "Thread storage",
-    searchFiles: "Search files",
-    closeSearch: "Close search",
-    noFilesMatch: "No files match search.",
+const threadStorageI18n = createSharedTranslator(
+  "core-contributions-thread-storage-section",
+  {
+    en: {
+      moreCount: "{count} more",
+      openPath: "Open {path}",
+      openFileInTab: "Open file in tab",
+      threadStorage: "Thread storage",
+      searchFiles: "Search files",
+      closeSearch: "Close search",
+      noFilesMatch: "No files match search.",
+    },
   },
-  "zh-CN": {
-    moreCount: "其余 {count} 项",
-    openPath: "打开 {path}",
-    openFileInTab: "在标签页中打开文件",
-    threadStorage: "会话存储",
-    searchFiles: "搜索文件",
-    closeSearch: "关闭搜索",
-    noFilesMatch: "没有匹配的文件。",
-  },
-  "zh-TW": {
-    moreCount: "其餘 {count} 項",
-    openPath: "開啟 {path}",
-    openFileInTab: "在分頁中開啟檔案",
-    threadStorage: "對話儲存空間",
-    searchFiles: "搜尋檔案",
-    closeSearch: "關閉搜尋",
-    noFilesMatch: "沒有相符的檔案。",
-  },
-});
+);
 
 function ThreadStorageList({
   controller,
@@ -86,7 +71,7 @@ function ThreadStorageList({
   controller: ThreadStorageBrowserController;
   errorMessage: string | null;
 }) {
-  const { t } = threadStorageI18n.useI18n();
+  const { t } = threadStorageI18n.useTranslate();
   const {
     expandedFolders,
     foldersShowingAll,

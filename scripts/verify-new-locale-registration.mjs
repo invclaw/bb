@@ -495,6 +495,15 @@ function inspectComposerPluginBundle(worktreeDir) {
 }
 
 function writeTemporaryDrillTests(worktreeDir) {
+  const pluginCatalogsTransferPath = join(
+    worktreeDir,
+    "apps",
+    "app",
+    "src",
+    "lib",
+    "i18n",
+    "__verify-ja-plugin-catalogs__.json",
+  );
   const appDrillPath = join(
     worktreeDir,
     "apps",
@@ -507,6 +516,8 @@ function writeTemporaryDrillTests(worktreeDir) {
   writeFileSync(
     appDrillPath,
     `// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -516,12 +527,21 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SUPPORTED_LOCALES, type Thread } from "@bb/domain";
+import {
+  SUPPORTED_LOCALES,
+  type PluginLocaleCatalog,
+  type Thread,
+} from "@bb/domain";
 import { Dialog, DialogContent } from "@bb/shared-ui/dialog";
 import { SignInPanel } from "@bb/shared-ui/sign-in-panel";
 import { ThreadUnarchiveButton } from "@bb/shared-ui/thread-unarchive-button";
 import { ThreadArchiveDialogContent } from "@/components/dialogs/ThreadArchiveDialog";
-import { LOCALE_STORAGE_KEY, setPreferredLocale } from "@/hooks/useAppLocale";
+import {
+  getResolvedLocale,
+  LOCALE_STORAGE_KEY,
+  setPreferredLocale,
+  useResolvedLocale,
+} from "@/hooks/useAppLocale";
 import { useNamespaceI18n } from "@/lib/i18n/create-namespace";
 import {
   appI18next,
@@ -530,37 +550,129 @@ import {
 } from "@/lib/i18n/i18next";
 import { onboardingI18n } from "@/lib/i18n/onboarding-messages";
 import { preloadInitialRouteLocale } from "@/lib/i18n/preload-locale";
+import {
+  localizePluginCommandTitle,
+  localizePluginDisplayName,
+  localizePluginNavPanelTitle,
+  resetPluginLocalesForTest,
+  usePluginLocalesMap,
+  usePluginLocalesSync,
+} from "@/lib/plugin-locales";
 import { GeneralSettingsSection } from "@/views/SettingsView";
+import { composerPluginI18n } from "../../../../../plugins/composer/src/i18n";
 
-function renderSettingsSection() {
+const REAL_JA_PLUGIN_CATALOGS = JSON.parse(
+  readFileSync(${JSON.stringify(pluginCatalogsTransferPath)}, "utf8"),
+) as Readonly<Record<string, PluginLocaleCatalog>>;
+
+function PluginLocalesSyncProbe() {
+  usePluginLocalesSync();
+  return null;
+}
+
+function PluginMetadataProbe() {
+  const catalogs = usePluginLocalesMap();
+  return (
+    <div>
+      <span data-testid="plugin-composer-name">
+        {localizePluginDisplayName("composer", "Composer", catalogs)}
+      </span>
+      <span data-testid="plugin-workflows-name">
+        {localizePluginDisplayName("workflows", "Workflows", catalogs)}
+      </span>
+      <span data-testid="plugin-workflows-command">
+        {localizePluginCommandTitle(
+          "workflows",
+          "workflows.open",
+          "Open Workflows",
+          catalogs,
+        )}
+      </span>
+      <span data-testid="plugin-workflows-nav">
+        {localizePluginNavPanelTitle("workflows", "main", "Workflows", catalogs)}
+      </span>
+      <span data-testid="plugin-bookmarks-name">
+        {localizePluginDisplayName("bookmarks", "Bookmarks", catalogs)}
+      </span>
+    </div>
+  );
+}
+
+function ComposerL3UiProbe() {
+  const { locale, t } = composerPluginI18n.useI18n();
+  return (
+    <div data-testid="composer-l3-locale" data-locale={locale}>
+      <span data-testid="composer-l3-placeholder">
+        {t("defaultPlaceholder")}
+      </span>
+      <span data-testid="composer-l3-send">{t("send")}</span>
+      <span data-testid="composer-l3-skills">{t("skills")}</span>
+      <span data-testid="composer-l3-fallback-plan">{t("plan")}</span>
+    </div>
+  );
+}
+
+function renderSettingsWithProbes() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
   return render(
-    <GeneralSettingsSection
-      resumeThreadsAfterRestart={false}
-      onResumeThreadsAfterRestartChange={vi.fn()}
-      confirmDesktopQuit={true}
-      desktopQuitConfirmationAvailable={true}
-      onConfirmDesktopQuitChange={vi.fn()}
-      confirmThreadArchive={true}
-      onConfirmThreadArchiveChange={vi.fn()}
-      keepHistoryAfterContextClear={false}
-      onKeepHistoryAfterContextClearChange={vi.fn()}
-      summarizeShellCommands={true}
-      onSummarizeShellCommandsChange={vi.fn()}
-      desktopBrowserAvailable={false}
-      generalSettingsDisabled={false}
-      terminalCopyOnSelect={true}
-      onTerminalCopyOnSelectChange={vi.fn()}
-      managedBranchPrefix="bb/"
-      navigateToThreadAfterCreate={false}
-      onManagedBranchPrefixChange={vi.fn()}
-      onNavigateToThreadAfterCreateChange={vi.fn()}
-      onOpenLinksInAppBrowserChange={vi.fn()}
-      onRewriteLocalhostLinksChange={vi.fn()}
-      onSteerActiveThreadOnEnterChange={vi.fn()}
-      openLinksInAppBrowser={false}
-      rewriteLocalhostLinks={false}
-      steerActiveThreadOnEnter={false}
-    />,
+    <QueryClientProvider client={queryClient}>
+      <PluginLocalesSyncProbe />
+      <GeneralSettingsSection
+        resumeThreadsAfterRestart={false}
+        onResumeThreadsAfterRestartChange={vi.fn()}
+        confirmDesktopQuit={true}
+        desktopQuitConfirmationAvailable={true}
+        onConfirmDesktopQuitChange={vi.fn()}
+        confirmThreadArchive={true}
+        onConfirmThreadArchiveChange={vi.fn()}
+        keepHistoryAfterContextClear={false}
+        onKeepHistoryAfterContextClearChange={vi.fn()}
+        summarizeShellCommands={true}
+        onSummarizeShellCommandsChange={vi.fn()}
+        desktopBrowserAvailable={false}
+        generalSettingsDisabled={false}
+        terminalCopyOnSelect={true}
+        onTerminalCopyOnSelectChange={vi.fn()}
+        managedBranchPrefix="bb/"
+        navigateToThreadAfterCreate={false}
+        onManagedBranchPrefixChange={vi.fn()}
+        onNavigateToThreadAfterCreateChange={vi.fn()}
+        onOpenLinksInAppBrowserChange={vi.fn()}
+        onRewriteLocalhostLinksChange={vi.fn()}
+        onSteerActiveThreadOnEnterChange={vi.fn()}
+        openLinksInAppBrowser={false}
+        rewriteLocalhostLinks={false}
+        steerActiveThreadOnEnter={false}
+      />
+      <ThreadUnarchiveButton variant="secondary" onUnarchive={() => {}} />
+      <SignInPanel
+        variant={{
+          kind: "paste",
+          label: "Authorization code",
+          value: "code-123",
+          onChange: () => {},
+          onSubmit: () => {},
+        }}
+      />
+      <Dialog open modal={false}>
+        <DialogContent>
+          <ThreadArchiveDialogContent
+            target={{
+              threads: [{ id: "t1" } as Thread],
+              childThreadCount: 2,
+              stopsRunningWork: false,
+            }}
+            pending={false}
+            onOpenChange={() => {}}
+            onArchive={() => {}}
+          />
+        </DialogContent>
+      </Dialog>
+      <PluginMetadataProbe />
+      <ComposerL3UiProbe />
+    </QueryClientProvider>,
   );
 }
 
@@ -576,6 +688,9 @@ function OnboardingProbe() {
 
 afterEach(async () => {
   cleanup();
+  vi.unstubAllGlobals();
+  delete (globalThis as { __bbPluginRuntime?: unknown }).__bbPluginRuntime;
+  resetPluginLocalesForTest();
   window.localStorage.clear();
   resetCoreLocaleBundleStateForTest();
   setPreferredLocale("en");
@@ -584,11 +699,58 @@ afterEach(async () => {
 });
 
 describe("real-registration ja verification drill (app)", () => {
-  it("renders 日本語 in SettingsView language picker, switches to ja with partial English fallback, and switches back to en", async () => {
+  it("renders 日本語 in SettingsView and visibly translates Core, shared-ui, Plugin L1/L2, and live Composer L3 UI with English fallback and ja -> en switchback", async () => {
     expect(SUPPORTED_LOCALES.some((entry) => entry.id === "ja")).toBe(true);
+    expect(REAL_JA_PLUGIN_CATALOGS.composer?.manifest?.name).toBe(
+      ${JSON.stringify(JA_SENTINELS.composerManifestName)},
+    );
+    expect(REAL_JA_PLUGIN_CATALOGS.bookmarks).toBeUndefined();
+
+    (
+      globalThis as {
+        __bbPluginRuntime?: {
+          pluginSdkApp?: {
+            experimental_useLocale?: () => string;
+            experimental_getLocale?: () => string;
+          };
+        };
+      }
+    ).__bbPluginRuntime = {
+      pluginSdkApp: {
+        experimental_useLocale: useResolvedLocale,
+        experimental_getLocale: getResolvedLocale,
+      },
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const rawUrl = typeof input === "string" ? input : input.toString();
+        const url = new URL(rawUrl, "http://localhost");
+        const locale = url.searchParams.get("locale") ?? "en";
+        const plugins = locale === "ja" ? REAL_JA_PLUGIN_CATALOGS : {};
+        return Response.json({ locale, plugins });
+      }),
+    );
+
     setPreferredLocale("en");
 
-    renderSettingsSection();
+    renderSettingsWithProbes();
+
+    // Baseline English assertions before switching.
+    expect(screen.getByTestId("plugin-composer-name").textContent).toBe(
+      "Composer",
+    );
+    expect(screen.getByTestId("plugin-workflows-name").textContent).toBe(
+      "Workflows",
+    );
+    expect(screen.getByTestId("plugin-workflows-command").textContent).toBe(
+      "Open Workflows",
+    );
+    expect(screen.getByTestId("plugin-bookmarks-name").textContent).toBe(
+      "Bookmarks",
+    );
+    expect(screen.getByTestId("composer-l3-send").textContent).toBe("Send");
 
     const trigger = screen.getByRole("button", { name: "Display language" });
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
@@ -598,20 +760,80 @@ describe("real-registration ja verification drill (app)", () => {
     fireEvent.click(jaOption);
 
     await waitFor(() => {
+      // Settings route pack + English fallback for omitted keys.
       expect(document.documentElement.lang).toBe("ja");
       expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("ja");
       expect(screen.getByText(${JSON.stringify(JA_SENTINELS.settingsSectionTitle)})).toBeTruthy();
       expect(screen.getByRole("button", { name: ${JSON.stringify(JA_SENTINELS.settingsLabel)} })).toBeTruthy();
-      // Omitted settings keys fall back cleanly to English.
       expect(screen.getByText("Threads")).toBeTruthy();
       expect(
         screen.getByText(
           "Choose the language used across the bb interface.",
         ),
       ).toBeTruthy();
+
+      // Core UI + omitted English fallback.
+      expect(
+        screen.getByText(${JSON.stringify(JA_SENTINELS.coreDialogTitle)}),
+      ).toBeTruthy();
+      expect(screen.getByText("2 件の子スレッド")).toBeTruthy();
+      expect(
+        screen.getByRole("button", {
+          name: ${JSON.stringify(JA_SENTINELS.coreArchiveButton)},
+        }),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+
+      // shared-ui + omitted English fallback.
+      const unarchiveBtn = screen.getByRole("button", {
+        name: ${JSON.stringify(JA_SENTINELS.sharedUnarchiveAria)},
+      });
+      expect(unarchiveBtn.textContent).toBe(
+        ${JSON.stringify(JA_SENTINELS.sharedUnarchiveLabel)},
+      );
+      expect(
+        screen.getByPlaceholderText(
+          ${JSON.stringify(JA_SENTINELS.sharedSignInPlaceholder)},
+        ),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Complete" })).toBeTruthy();
+
+      // Plugin L1/L2 (composer + workflows translated; untouched bookmarks stays English).
+      expect(screen.getByTestId("plugin-composer-name").textContent).toBe(
+        ${JSON.stringify(JA_SENTINELS.composerManifestName)},
+      );
+      expect(screen.getByTestId("plugin-workflows-name").textContent).toBe(
+        ${JSON.stringify(JA_SENTINELS.workflowsManifestName)},
+      );
+      expect(screen.getByTestId("plugin-workflows-command").textContent).toBe(
+        ${JSON.stringify(JA_SENTINELS.workflowsCommandTitle)},
+      );
+      expect(screen.getByTestId("plugin-workflows-nav").textContent).toBe(
+        ${JSON.stringify(JA_SENTINELS.workflowsNavPanelTitle)},
+      );
+      expect(screen.getByTestId("plugin-bookmarks-name").textContent).toBe(
+        "Bookmarks",
+      );
+
+      // Live Composer L3 UI via host plugin runtime + omitted English fallback.
+      expect(
+        screen.getByTestId("composer-l3-locale").getAttribute("data-locale"),
+      ).toBe("ja");
+      expect(screen.getByTestId("composer-l3-placeholder").textContent).toBe(
+        ${JSON.stringify(JA_SENTINELS.composerPlaceholder)},
+      );
+      expect(screen.getByTestId("composer-l3-send").textContent).toBe(
+        ${JSON.stringify(JA_SENTINELS.composerSend)},
+      );
+      expect(screen.getByTestId("composer-l3-skills").textContent).toBe(
+        ${JSON.stringify(JA_SENTINELS.composerSkills)},
+      );
+      expect(screen.getByTestId("composer-l3-fallback-plan").textContent).toBe(
+        "Plan",
+      );
     });
 
-    // Switch back ja -> en and verify English is cleanly restored.
+    // Switch back ja -> en via SettingsView and verify all 4 surfaces return to English.
     const jaTrigger = screen.getByRole("button", {
       name: ${JSON.stringify(JA_SENTINELS.settingsLabel)},
     });
@@ -628,6 +850,30 @@ describe("real-registration ja verification drill (app)", () => {
       expect(
         screen.getByRole("button", { name: "Display language" }),
       ).toBeTruthy();
+      expect(screen.getByText("Archive thread?")).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "Unarchive thread" }).textContent,
+      ).toBe("Unarchive");
+      expect(screen.getByPlaceholderText("Paste the code here")).toBeTruthy();
+      expect(screen.getByTestId("plugin-composer-name").textContent).toBe(
+        "Composer",
+      );
+      expect(screen.getByTestId("plugin-workflows-name").textContent).toBe(
+        "Workflows",
+      );
+      expect(screen.getByTestId("plugin-workflows-command").textContent).toBe(
+        "Open Workflows",
+      );
+      expect(screen.getByTestId("plugin-workflows-nav").textContent).toBe(
+        "Workflows",
+      );
+      expect(screen.getByTestId("plugin-bookmarks-name").textContent).toBe(
+        "Bookmarks",
+      );
+      expect(screen.getByTestId("composer-l3-send").textContent).toBe("Send");
+      expect(screen.getByTestId("composer-l3-skills").textContent).toBe(
+        "Skills",
+      );
     });
   });
 
@@ -737,7 +983,8 @@ describe("real-registration ja verification drill (app)", () => {
   );
   writeFileSync(
     serverDrillPath,
-    `import path from "node:path";
+    `import { writeFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { readPluginLocaleCatalog } from "./plugin-locales.js";
 
@@ -770,7 +1017,20 @@ describe("real-registration ja verification drill (server L1/L2 plugin catalogs)
       );
 
       // Untouched legacy plugin stays untranslated (null -> English fallback).
-      expect(await readPluginLocaleCatalog(bookmarksRoot, tag)).toBeNull();
+      const bookmarksCatalog = await readPluginLocaleCatalog(bookmarksRoot, tag);
+      expect(bookmarksCatalog).toBeNull();
+
+      if (tag === "ja") {
+        const payload: Record<string, unknown> = {};
+        if (composerCatalog !== null) payload.composer = composerCatalog;
+        if (workflowsCatalog !== null) payload.workflows = workflowsCatalog;
+        if (bookmarksCatalog !== null) payload.bookmarks = bookmarksCatalog;
+        writeFileSync(
+          ${JSON.stringify(pluginCatalogsTransferPath)},
+          JSON.stringify(payload, null, 2),
+          "utf8",
+        );
+      }
     }
   });
 });
@@ -961,24 +1221,6 @@ function main() {
     );
     writeTemporaryDrillTests(worktreeDir);
 
-    const appDrill = run(
-      "pnpm",
-      [
-        "--filter",
-        "@bb/app",
-        "exec",
-        "vitest",
-        "run",
-        "src/lib/i18n/__verify-ja-drill__.test.tsx",
-      ],
-      { cwd: worktreeDir },
-    );
-    drillResults.push({
-      suite:
-        "@bb/app (SettingsView switch + cold-start reload + Core & shared-ui)",
-      passed: parsePassedTests(appDrill.stdout),
-    });
-
     const serverDrill = run(
       "pnpm",
       [
@@ -994,6 +1236,24 @@ function main() {
     drillResults.push({
       suite: "@bb/server (readPluginLocaleCatalog L1/L2 + untouched bookmarks)",
       passed: parsePassedTests(serverDrill.stdout),
+    });
+
+    const appDrill = run(
+      "pnpm",
+      [
+        "--filter",
+        "@bb/app",
+        "exec",
+        "vitest",
+        "run",
+        "src/lib/i18n/__verify-ja-drill__.test.tsx",
+      ],
+      { cwd: worktreeDir },
+    );
+    drillResults.push({
+      suite:
+        "@bb/app (SettingsView switch across Core + shared-ui + Plugin L1/L2 + live Composer L3 UI + cold-start reload)",
+      passed: parsePassedTests(appDrill.stdout),
     });
 
     const composerDrill = run(

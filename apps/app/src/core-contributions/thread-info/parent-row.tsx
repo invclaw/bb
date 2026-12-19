@@ -16,31 +16,17 @@ import {
 import { Button } from "@bb/shared-ui/button";
 import { COARSE_POINTER_TEXT_SM_CLASS } from "@bb/shared-ui/coarse-pointer-sizing";
 import { Icon } from "@bb/shared-ui/icon";
-import { experimental_createPluginI18n } from "@get-bb/plugin-sdk/app";
 import { cn } from "@bb/shared-ui/lib/utils";
+import { createSharedTranslator } from "@bb/shared-ui/lib/document-locale";
 import ParentThreadPicker from "./parent-thread-picker";
 
-const parentRowI18n = experimental_createPluginI18n({
+const parentRowI18n = createSharedTranslator("core-contributions-parent-row", {
   en: {
     none: "None",
     parentThread: "Parent thread",
     failedToAssignParent: "Failed to assign parent thread.",
     parent: "Parent",
     clearParentThread: "Clear parent thread",
-  },
-  "zh-CN": {
-    none: "无",
-    parentThread: "父会话",
-    failedToAssignParent: "分配父会话失败。",
-    parent: "父会话",
-    clearParentThread: "清除父会话",
-  },
-  "zh-TW": {
-    none: "無",
-    parentThread: "父對話",
-    failedToAssignParent: "指派父對話失敗。",
-    parent: "父對話",
-    clearParentThread: "清除父對話",
   },
 });
 
@@ -85,8 +71,8 @@ function buildParentOptions({
   parentLabel: string;
   locale: string;
 }): ParentOption[] {
-  const noneLabel = parentRowI18n.tFor(locale, "none");
-  const parentFallback = parentRowI18n.tFor(locale, "parentThread");
+  const noneLabel = parentRowI18n.translate(locale, "none");
+  const parentFallback = parentRowI18n.translate(locale, "parentThread");
   const descendants = collectDescendantIds(threadId, projectThreads);
   const options: ParentOption[] = [
     { value: "none", label: noneLabel, searchText: `${noneLabel} None` },
@@ -130,7 +116,7 @@ function buildParentOptions({
 }
 
 export default function ParentRow({ threadId }: ExperimentalThreadInfoProps) {
-  const { locale, t } = parentRowI18n.useI18n();
+  const { locale, t } = parentRowI18n.useTranslate();
   const { thread } = useThread(threadId);
   const parentThreadId = thread?.parentThreadId ?? null;
   const parent = useThread(parentThreadId ?? "");

@@ -68,6 +68,15 @@ describe("locale registry and resolution", () => {
       matchPrefixes: ["en"],
     };
     expect(omittedCompleteness.completeness).toBeUndefined();
+
+    const _invalidPartial: LocaleDefinition = {
+      id: "en",
+      nativeLabel: "English",
+      matchPrefixes: ["en"],
+      // @ts-expect-error completeness only accepts "complete" or omission
+      completeness: "partial",
+    };
+    expect(_invalidPartial.id).toBe("en");
   });
 
   it("interpolates named placeholders and leaves unknown placeholders intact", () => {

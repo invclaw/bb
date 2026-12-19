@@ -15,12 +15,12 @@ import {
   CommandList,
 } from "@bb/shared-ui/command";
 import { Icon } from "@bb/shared-ui/icon";
-import { experimental_createPluginI18n } from "@get-bb/plugin-sdk/app";
 import { cn } from "@bb/shared-ui/lib/utils";
 import { useResetPickerScroll } from "@bb/shared-ui/hooks/use-reset-picker-scroll";
 import { ListLoadingPlaceholder } from "@bb/shared-ui/list-loading-placeholder";
 import { PICKER_MOBILE_CLASS_NAME } from "@bb/shared-ui/picker-layout";
 import { Popover, PopoverContent, PopoverTrigger } from "@bb/shared-ui/popover";
+import { createSharedTranslator } from "@bb/shared-ui/lib/document-locale";
 
 interface ParentThreadPickerOption {
   label: string;
@@ -37,32 +37,19 @@ interface ParentThreadPickerProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const parentThreadPickerI18n = experimental_createPluginI18n({
-  en: {
-    none: "None",
-    assignParentThread: "Assign parent thread",
-    searchParentThreads: "Search parent threads",
-    searchThreadsPlaceholder: "Search threads…",
-    loadingThreads: "Loading threads…",
-    noMatchingThreads: "No matching threads.",
+const parentThreadPickerI18n = createSharedTranslator(
+  "core-contributions-parent-thread-picker",
+  {
+    en: {
+      none: "None",
+      assignParentThread: "Assign parent thread",
+      searchParentThreads: "Search parent threads",
+      searchThreadsPlaceholder: "Search threads…",
+      loadingThreads: "Loading threads…",
+      noMatchingThreads: "No matching threads.",
+    },
   },
-  "zh-CN": {
-    none: "无",
-    assignParentThread: "分配父会话",
-    searchParentThreads: "搜索父会话",
-    searchThreadsPlaceholder: "搜索会话…",
-    loadingThreads: "正在加载会话…",
-    noMatchingThreads: "未找到匹配的会话。",
-  },
-  "zh-TW": {
-    none: "無",
-    assignParentThread: "指派父對話",
-    searchParentThreads: "搜尋父對話",
-    searchThreadsPlaceholder: "搜尋對話…",
-    loadingThreads: "正在載入對話…",
-    noMatchingThreads: "找不到相符的對話。",
-  },
-});
+);
 
 export default function ParentThreadPicker({
   value,
@@ -72,7 +59,7 @@ export default function ParentThreadPicker({
   onChange,
   onOpenChange,
 }: ParentThreadPickerProps) {
-  const { t } = parentThreadPickerI18n.useI18n();
+  const { t } = parentThreadPickerI18n.useTranslate();
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const listRef = useResetPickerScroll<HTMLDivElement>(searchQuery);

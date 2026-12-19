@@ -20,9 +20,9 @@ import { useSystemConfig } from "@/hooks/queries/system-queries";
 import { createLocalStorageEnumStorage } from "@/lib/browser-storage";
 import {
   getI18nResourceVersion,
+  lookupCoreNamespaceKey,
   subscribeI18nResources,
   syncI18nextLocale,
-  translateCoreNamespaceKey,
 } from "@/lib/i18n/i18next";
 
 export const LOCALE_STORAGE_KEY = "bb.locale";
@@ -135,7 +135,7 @@ function subscribeResolvedLocale(listener: LocaleListener): () => void {
 registerSharedLocaleSource({
   getLocale: getResolvedLocale,
   subscribe: subscribeResolvedLocale,
-  translate: translateCoreNamespaceKey,
+  translate: lookupCoreNamespaceKey,
   subscribeResources: subscribeI18nResources,
   getResourceVersion: getI18nResourceVersion,
 });

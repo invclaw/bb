@@ -1,4 +1,5 @@
 import { DEFAULT_LOCALE } from "@bb/domain";
+import { buildPluginLocaleLookupChain } from "@bb/domain/plugin-i18n";
 
 export const CORE_BUNDLE_PACK_NAME = "core";
 
@@ -27,7 +28,6 @@ interface ResolvedLoader<Loader> {
   readonly loader: Loader;
 }
 
-const TRADITIONAL_CHINESE_SUBTAGS = new Set(["tw", "hk", "mo", "hant"]);
 const LOCALE_PACK_PATH_PATTERN =
   /^\.\/locales\/([^/]+)\/([^/]+)\.(?:ts|json)$/u;
 
@@ -44,11 +44,50 @@ const discoveredNamespaceLoaders = new Map<
   Map<string, ResolvedLoader<NamespaceResourceLoader>>
 >();
 
-function extractModuleDefault<T>(mod: unknown): T {
-  if (typeof mod === "object" && mod !== null && "default" in mod) {
-    return (mod as { readonly default: T }).default;
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function unwrapModuleDefault(mod: unknown): unknown {
+  if (isPlainRecord(mod) && "default" in mod) {
+    return mod.default;
   }
-  return mod as T;
+  return mod;
+}
+
+function parseNamespaceResourceBundle(mod: unknown): NamespaceResourceBundle {
+  const raw = unwrapModuleDefault(mod);
+  if (!isPlainRecord(raw)) {
+    throw new TypeError(
+      "Invalid locale namespace pack: expected a plain object",
+    );
+  }
+  const result: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === "string") {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+function parseCoreLocaleBundle(mod: unknown): CoreLocaleBundle {
+  const raw = unwrapModuleDefault(mod);
+  if (!isPlainRecord(raw)) {
+    throw new TypeError("Invalid core locale bundle: expected a plain object");
+  }
+  const result: Record<string, Readonly<Record<string, string>>> = {};
+  for (const [ns, nsValue] of Object.entries(raw)) {
+    if (!isPlainRecord(nsValue)) continue;
+    const messages: Record<string, string> = {};
+    for (const [key, value] of Object.entries(nsValue)) {
+      if (typeof value === "string") {
+        messages[key] = value;
+      }
+    }
+    result[ns] = messages;
+  }
+  return result;
 }
 
 for (const [modulePath, rawLoader] of Object.entries(discoveredPackModules)) {
@@ -69,7 +108,7 @@ for (const [modulePath, rawLoader] of Object.entries(discoveredPackModules)) {
     discoveredCoreLoaders.set(localeKey, {
       locale,
       loader: async () => ({
-        default: extractModuleDefault<CoreLocaleBundle>(await rawLoader()),
+        default: parseCoreLocaleBundle(await rawLoader()),
       }),
     });
   } else {
@@ -81,9 +120,7 @@ for (const [modulePath, rawLoader] of Object.entries(discoveredPackModules)) {
     byLocale.set(localeKey, {
       locale,
       loader: async () => ({
-        default: extractModuleDefault<NamespaceResourceBundle>(
-          await rawLoader(),
-        ),
+        default: parseNamespaceResourceBundle(await rawLoader()),
       }),
     });
   }
@@ -105,58 +142,32 @@ const inflightNamespaceLoads = new Map<
   }>
 >();
 
-function extractBcp47CoreSubtags(parts: readonly string[]): readonly string[] {
-  const core: string[] = [];
-  for (let index = 1; index < parts.length; index += 1) {
-    const part = parts[index];
-    if (!part || part.length === 1) break;
-    core.push(part);
-  }
-  return core;
+function canonicalizeBcp47Tag(normalizedTag: string): string {
+  const parts = normalizedTag.split("-").filter(Boolean);
+  let inExtension = false;
+  return parts
+    .map((part, index) => {
+      if (index === 0) return part.toLowerCase();
+      if (part.length === 1) {
+        inExtension = true;
+        return part.toLowerCase();
+      }
+      if (inExtension) return part.toLowerCase();
+      if (part.length === 4 && /^[a-z]+$/u.test(part)) {
+        return part[0]!.toUpperCase() + part.slice(1).toLowerCase();
+      }
+      if (part.length === 2 && /^[a-z]+$/u.test(part)) {
+        return part.toUpperCase();
+      }
+      return part.toLowerCase();
+    })
+    .join("-");
 }
 
 export function resolveLocalePackLookupChain(
   rawLocale: string,
 ): readonly string[] {
-  const trimmed = rawLocale.trim().replaceAll("_", "-");
-  const normalized = trimmed.toLowerCase();
-  if (!normalized || normalized === DEFAULT_LOCALE) {
-    return [DEFAULT_LOCALE];
-  }
-
-  const parts = normalized.split("-").filter(Boolean);
-  const primary = parts[0] ?? DEFAULT_LOCALE;
-  const candidates: string[] = [];
-  const push = (tag: string) => {
-    if (tag && !candidates.includes(tag)) {
-      candidates.push(tag);
-    }
-  };
-
-  push(trimmed);
-
-  if (primary === "zh") {
-    const coreSubtags = extractBcp47CoreSubtags(parts);
-    const isSimplified = coreSubtags.includes("hans");
-    const isTraditional =
-      !isSimplified &&
-      coreSubtags.some((subtag) => TRADITIONAL_CHINESE_SUBTAGS.has(subtag));
-    if (isTraditional) {
-      push("zh-TW");
-      push("zh-Hant");
-    } else {
-      push("zh-CN");
-      push("zh-Hans");
-    }
-    push("zh");
-  } else {
-    for (let length = parts.length - 1; length >= 1; length -= 1) {
-      push(parts.slice(0, length).join("-"));
-    }
-  }
-
-  push(DEFAULT_LOCALE);
-  return candidates;
+  return buildPluginLocaleLookupChain(rawLocale).map(canonicalizeBcp47Tag);
 }
 
 export function isDefaultLocaleTag(locale: string): boolean {
@@ -240,7 +251,7 @@ export function fetchCoreLocaleBundle(locale: string): Promise<{
       inflightCoreLoads.delete(cacheKey);
       return {
         locale: resolved.locale,
-        bundle: extractModuleDefault<CoreLocaleBundle>(mod),
+        bundle: parseCoreLocaleBundle(mod),
       };
     },
     (error: unknown) => {
@@ -255,7 +266,6 @@ export function fetchCoreLocaleBundle(locale: string): Promise<{
 export function fetchNamespacePack(
   ns: string,
   locale: string,
-  explicitLoader?: NamespaceResourceLoader,
   explicitLoaders?: NamespaceLoaderMap,
 ): Promise<{
   readonly locale: string;
@@ -264,10 +274,7 @@ export function fetchNamespacePack(
   if (isDefaultLocaleTag(locale)) {
     return Promise.resolve(null);
   }
-  const resolved: ResolvedLoader<NamespaceResourceLoader> | null =
-    explicitLoader !== undefined
-      ? { locale, loader: explicitLoader }
-      : resolveNamespacePackLoader(ns, locale, explicitLoaders);
+  const resolved = resolveNamespacePackLoader(ns, locale, explicitLoaders);
   if (resolved === null) {
     return Promise.resolve(null);
   }
@@ -281,7 +288,7 @@ export function fetchNamespacePack(
       inflightNamespaceLoads.delete(cacheKey);
       return {
         locale: resolved.locale,
-        messages: extractModuleDefault<NamespaceResourceBundle>(mod),
+        messages: parseNamespaceResourceBundle(mod),
       };
     },
     (error: unknown) => {

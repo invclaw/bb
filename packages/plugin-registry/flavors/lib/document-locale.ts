@@ -10,7 +10,7 @@ export type SharedUiLocale = string;
 
 export const DEFAULT_SHARED_LOCALE = "en" as const;
 
-const BCP47_LOCALE_TAG_PATTERN = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u;
+const BCP47_LOCALE_TAG_PATTERN = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/u;
 const TRADITIONAL_CHINESE_SUBTAGS = new Set(["tw", "hk", "mo", "hant"]);
 
 export function isSharedUiLocale(value: unknown): value is SharedUiLocale {
@@ -129,8 +129,9 @@ export function pickLocaleValue<T>(
     }
   }
   for (const candidate of buildLocaleLookupChain(locale)) {
-    if (normalizedMap.has(candidate)) {
-      return normalizedMap.get(candidate) as T;
+    const hit = normalizedMap.get(candidate);
+    if (hit !== undefined) {
+      return hit;
     }
   }
   return values[DEFAULT_SHARED_LOCALE];

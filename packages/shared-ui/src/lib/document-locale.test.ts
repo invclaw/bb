@@ -62,6 +62,8 @@ describe("document locale validation and host isolation", () => {
     expect(isSharedUiLocale("zh-HK")).toBe(true);
     expect(isSharedUiLocale("zh-Hans-HK")).toBe(true);
     expect(isSharedUiLocale("zh-Hant-SG")).toBe(true);
+    expect(isSharedUiLocale("zh-Hans-u-ca-gregory")).toBe(true);
+    expect(isSharedUiLocale("zh-x-tw")).toBe(true);
     expect(isSharedUiLocale("zh_FR")).toBe(false);
     expect(isSharedUiLocale("")).toBe(false);
     expect(isSharedUiLocale("123")).toBe(false);
@@ -316,6 +318,58 @@ describe("host async resource bundles and mounted component re-renders", () => {
     });
     expect(unnamespaced.translate("ja-JP", "label")).toBe("Label");
     expect(hostTranslate).not.toHaveBeenCalled();
+  });
+
+  it("lets inline ja-JP win over host ja and host en, while host ja wins over inline en", () => {
+    const hostBundles: Readonly<
+      Record<string, Readonly<Record<string, string>>>
+    > = {
+      ja: {
+        specific: "JA host",
+        general: "JA host general",
+      },
+      en: {
+        specific: "EN host",
+        general: "EN host general",
+        fallbackOnly: "EN host fallback",
+      },
+    };
+    const hostCalls: string[] = [];
+    registerSharedLocaleSource({
+      getLocale: () => "ja-JP",
+      subscribe: () => () => {},
+      translate: (ns, locale, key) => {
+        hostCalls.push(`${ns}:${locale}:${key}`);
+        return ns === "shared-ui-precedence"
+          ? hostBundles[locale]?.[key]
+          : undefined;
+      },
+    });
+
+    const translator = createSharedTranslator("shared-ui-precedence", {
+      en: {
+        specific: "EN inline",
+        general: "EN inline general",
+        fallbackOnly: "EN inline fallback",
+      },
+      "ja-JP": {
+        specific: "JA-JP inline",
+      },
+    });
+
+    expect(translator.translate("ja-JP", "specific")).toBe("JA-JP inline");
+    expect(hostCalls).toEqual(["shared-ui-precedence:ja-JP:specific"]);
+
+    hostCalls.length = 0;
+    expect(translator.translate("ja-JP", "general")).toBe("JA host general");
+    expect(hostCalls).toEqual([
+      "shared-ui-precedence:ja-JP:general",
+      "shared-ui-precedence:ja:general",
+    ]);
+
+    expect(translator.translate("ja-JP", "fallbackOnly")).toBe(
+      "EN host fallback",
+    );
   });
 
   it("cleans up previous resource subscriptions when switching locale sources", () => {

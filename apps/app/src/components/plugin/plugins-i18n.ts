@@ -248,24 +248,13 @@ export function getLocalizedPluginCreateTemplates(
     description: example.hook,
     prompt: briefPrompt(example),
   }));
-  const utilities = UTILITY_EXAMPLES.map((example) => ({
-    label:
-      locale === "en"
-        ? example.label
-        : appI18next.t(`${example.id}.label`, {
-            ns: PLUGINS_UTILITIES_NS,
-            lng: locale,
-            defaultValue: example.label,
-          }),
+  const utilities = getLocalizedUtilityExamples(locale).map((example) => ({
+    label: example.label,
     icon: example.icon,
     description:
-      locale === "en"
-        ? example.brief
-        : appI18next.t(`${example.id}.brief`, {
-            ns: PLUGINS_UTILITIES_NS,
-            lng: locale,
-            defaultValue: example.brief,
-          }),
+      "displayBrief" in example && typeof example.displayBrief === "string"
+        ? example.displayBrief
+        : example.brief,
     prompt: briefPrompt(example),
   }));
   return {

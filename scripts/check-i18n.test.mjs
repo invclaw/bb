@@ -548,3 +548,57 @@ await test("validates plugin L3 src/locales/*.json catalogs against EN_*_MESSAGE
     rmSync(invalidDir, { recursive: true, force: true });
   }
 });
+
+await test("rejects cross-kind namespace collisions across createAppI18n, route namespaces, shared-ui, and extra core namespaces", () => {
+  const dir = createFixture({
+    "scripts/i18n-baseline.json": VALID_BASELINE,
+    "apps/app/src/lib/i18n/preload-locale.ts": `
+      export const SHARED_ROUTE_NS = "route-collides-app";
+      export const ROUTE_SHARED_UI_NS = "route-collides-shared-ui";
+    `,
+    "apps/app/src/lib/i18n/route-a-messages.ts": `
+      import { createI18nNamespace } from "./create-namespace";
+      import { SHARED_ROUTE_NS } from "./preload-locale";
+      export const EN_ROUTE_A_MESSAGES = { title: "Route A" } as const;
+      export const routeAI18n = createI18nNamespace(SHARED_ROUTE_NS, EN_ROUTE_A_MESSAGES);
+    `,
+    "apps/app/src/lib/i18n/route-b-messages.ts": `
+      import { createI18nNamespace } from "./create-namespace";
+      import { ROUTE_SHARED_UI_NS } from "./preload-locale";
+      export const EN_ROUTE_B_MESSAGES = { title: "Route B" } as const;
+      export const routeBI18n = createI18nNamespace(ROUTE_SHARED_UI_NS, EN_ROUTE_B_MESSAGES);
+    `,
+    "packages/shared-ui/src/components/ui/colliding-shared.tsx": `
+      import { createSharedTranslator } from "../../lib/document-locale";
+      export const a = createSharedTranslator("shared-collides-app", {
+        en: { ok: "OK" },
+      });
+      export const b = createSharedTranslator("route-collides-shared-ui", {
+        en: { ok: "OK" },
+      });
+    `,
+    "apps/app/src/components/CollidingApp.tsx": `
+      import { createAppI18n } from "@/lib/i18n/create-namespace";
+      export const c1 = createAppI18n("route-collides-app", {
+        en: { title: "App" },
+      });
+      export const c2 = createAppI18n("shared-collides-app", {
+        en: { title: "App" },
+      });
+      export const c3 = createAppI18n("palette-groups", {
+        en: { title: "App" },
+      });
+    `,
+  });
+  try {
+    const result = runI18nCheck({ rootDir: dir });
+    assert.equal(result.ok, false);
+    const combined = result.failures.join("\n");
+    assert.match(combined, /Duplicate .*namespace "route-collides-app"/);
+    assert.match(combined, /Duplicate .*namespace "shared-collides-app"/);
+    assert.match(combined, /Duplicate .*namespace "route-collides-shared-ui"/);
+    assert.match(combined, /Duplicate .*namespace "palette-groups"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

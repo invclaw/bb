@@ -16,12 +16,14 @@ import {
 export type { NamespaceLoaderMap, NamespaceResourceLoader };
 
 const namespaceLoaders = new Map<string, NamespaceLoaderMap>();
+const registeredNamespaceKinds = new Map<string, "namespace" | "catalog">();
 const loadedCoreLocales = new Set<string>();
 const resourceListeners = new Set<() => void>();
 
 let resourceVersion = 0;
 let latestRequestedLocale: string = DEFAULT_LOCALE;
 let localeSyncEpoch = 0;
+let pendingLanguageChanges = 0;
 
 function notifyI18nResourceListeners(): void {
   resourceVersion += 1;
@@ -79,23 +81,50 @@ export function subscribeI18nResources(listener: () => void): () => void {
   };
 }
 
+function isResourceRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function lookupCoreNamespaceKey(
+  ns: string,
+  locale: string,
+  key: string,
+): string | undefined {
+  const bundle: unknown = appI18next.getResourceBundle(locale, ns);
+  if (isResourceRecord(bundle) && Object.hasOwn(bundle, key)) {
+    const value = bundle[key];
+    if (typeof value === "string" && value.length > 0) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
 export function translateCoreNamespaceKey(
   ns: string,
   locale: string,
   key: string,
 ): string | undefined {
   for (const candidate of resolveLocalePackLookupChain(locale)) {
-    const bundle = appI18next.getResourceBundle(candidate, ns) as
-      | Readonly<Record<string, unknown>>
-      | undefined;
-    if (bundle !== undefined && Object.hasOwn(bundle, key)) {
-      const value = bundle[key];
-      if (typeof value === "string" && value.length > 0) {
-        return value;
-      }
+    const value = lookupCoreNamespaceKey(ns, candidate, key);
+    if (value !== undefined) {
+      return value;
     }
   }
   return undefined;
+}
+
+function assertCompatibleNamespaceKind(
+  ns: string,
+  kind: "namespace" | "catalog",
+): void {
+  const existing = registeredNamespaceKinds.get(ns);
+  if (existing !== undefined && existing !== kind) {
+    throw new Error(
+      `Duplicate i18n namespace "${ns}": already registered as "${existing}", cannot re-register as "${kind}"`,
+    );
+  }
+  registeredNamespaceKinds.set(ns, kind);
 }
 
 export function registerI18nextNamespace(
@@ -103,6 +132,7 @@ export function registerI18nextNamespace(
   defaultMessages: Record<string, string>,
   loaders?: NamespaceLoaderMap,
 ): void {
+  assertCompatibleNamespaceKind(ns, "namespace");
   const discovered = getDiscoveredNamespaceLoaders(ns);
   const merged: NamespaceLoaderMap =
     loaders !== undefined ? { ...discovered, ...loaders } : discovered;
@@ -116,6 +146,7 @@ export function registerI18nextCatalogs(
     Record<string, Readonly<Record<string, string | undefined>> | undefined>
   >,
 ): void {
+  assertCompatibleNamespaceKind(ns, "catalog");
   for (const [locale, messages] of Object.entries(catalogs)) {
     if (messages !== undefined) {
       appI18next.addResourceBundle(locale, ns, messages, true, true);
@@ -126,23 +157,19 @@ export function registerI18nextCatalogs(
 export function loadI18nextNamespaceLocale(
   ns: string,
   locale: SupportedLocale | string,
-  explicitLoader?: NamespaceResourceLoader,
 ): Promise<void> {
   if (isDefaultLocaleTag(locale)) {
     return Promise.resolve();
   }
   const registeredLoaders = namespaceLoaders.get(ns);
-  const resolved =
-    explicitLoader !== undefined
-      ? { locale, loader: explicitLoader }
-      : resolveNamespacePackLoader(ns, locale, registeredLoaders);
+  const resolved = resolveNamespacePackLoader(ns, locale, registeredLoaders);
   if (resolved === null) {
     return Promise.resolve();
   }
   if (appI18next.hasResourceBundle(resolved.locale, ns)) {
     return Promise.resolve();
   }
-  return fetchNamespacePack(ns, locale, explicitLoader, registeredLoaders)
+  return fetchNamespacePack(ns, locale, registeredLoaders)
     .then((result) => {
       if (result === null) return;
       const silent = !isLocaleRelevantToActiveLanguage(result.locale);
@@ -193,20 +220,28 @@ export function loadCoreLocaleBundle(
     .catch(() => {});
 }
 
+function runI18nextLanguageChange(targetLocale: string, epoch: number): void {
+  pendingLanguageChanges += 1;
+  const onSettled = () => {
+    pendingLanguageChanges = Math.max(0, pendingLanguageChanges - 1);
+    if (
+      pendingLanguageChanges === 0 &&
+      appI18next.language !== latestRequestedLocale &&
+      (targetLocale !== latestRequestedLocale || epoch !== localeSyncEpoch)
+    ) {
+      runI18nextLanguageChange(latestRequestedLocale, localeSyncEpoch);
+    }
+  };
+  void appI18next.changeLanguage(targetLocale).then(onSettled, onSettled);
+}
+
 export function syncI18nextLocale(locale: string): void {
   localeSyncEpoch += 1;
   const epoch = localeSyncEpoch;
   latestRequestedLocale = locale;
 
-  if (appI18next.language !== locale) {
-    void appI18next.changeLanguage(locale).then(() => {
-      if (
-        epoch === localeSyncEpoch &&
-        appI18next.language !== latestRequestedLocale
-      ) {
-        void appI18next.changeLanguage(latestRequestedLocale);
-      }
-    });
+  if (appI18next.language !== locale || pendingLanguageChanges > 0) {
+    runI18nextLanguageChange(locale, epoch);
   }
   if (typeof document !== "undefined") {
     document.documentElement.dir = appI18next.dir(locale);

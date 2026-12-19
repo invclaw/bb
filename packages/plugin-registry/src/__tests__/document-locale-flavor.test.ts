@@ -39,6 +39,8 @@ describe("plugin-registry document-locale flavor", () => {
     expect(isSharedUiLocale("zh-HK")).toBe(true);
     expect(isSharedUiLocale("zh-Hans-HK")).toBe(true);
     expect(isSharedUiLocale("zh-Hant-SG")).toBe(true);
+    expect(isSharedUiLocale("zh-Hans-u-ca-gregory")).toBe(true);
+    expect(isSharedUiLocale("zh-x-tw")).toBe(true);
     expect(isSharedUiLocale("zh_FR")).toBe(false);
     expect(isSharedUiLocale("")).toBe(false);
 

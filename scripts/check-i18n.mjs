@@ -257,7 +257,7 @@ function loadSupportedLocales(rootDir) {
         const obj = unwrapExpression(elem);
         if (!ts.isObjectLiteralExpression(obj)) continue;
         let id = null;
-        let completeness = "partial";
+        let completeness;
         for (const prop of obj.properties) {
           if (!ts.isPropertyAssignment(prop)) continue;
           const propName = getPropertyKeyName(prop.name);
@@ -265,7 +265,7 @@ function loadSupportedLocales(rootDir) {
             id = getStaticStringValue(prop.initializer);
           } else if (propName === "completeness") {
             const val = getStaticStringValue(prop.initializer);
-            if (val === "complete" || val === "partial") {
+            if (val === "complete") {
               completeness = val;
             }
           }
@@ -557,7 +557,24 @@ function collectLocaleSubdirectories(localesDir, defaultLocale) {
     .sort((a, b) => a.localeCompare(b));
 }
 
-function checkCoreAsyncNamespaces(rootDir, localeRegistry, errors) {
+function registerSeenNamespace(seenNamespaces, nsName, owner, errors) {
+  const prev = seenNamespaces.get(nsName);
+  if (prev !== undefined) {
+    errors.push(
+      `Duplicate i18n namespace "${nsName}" in ${owner} (already declared in ${prev})`,
+    );
+    return false;
+  }
+  seenNamespaces.set(nsName, owner);
+  return true;
+}
+
+function checkCoreAsyncNamespaces(
+  rootDir,
+  localeRegistry,
+  seenNamespaces,
+  errors,
+) {
   const i18nDir = join(rootDir, "apps", "app", "src", "lib", "i18n");
   const routeNamespaces = discoverRouteNamespaces(rootDir);
   if (routeNamespaces.length === 0) return;
@@ -570,6 +587,12 @@ function checkCoreAsyncNamespaces(rootDir, localeRegistry, errors) {
   const sortedLocales = [...targetLocales].sort((a, b) => a.localeCompare(b));
 
   for (const ns of routeNamespaces) {
+    registerSeenNamespace(
+      seenNamespaces,
+      ns.name,
+      toPosix(relative(rootDir, ns.enFile)),
+      errors,
+    );
     checkEnNonEmptyStrings(`core:${ns.name}`, ns.enMap, errors);
     for (const locale of sortedLocales) {
       const isComplete = localeRegistry.hasRegistry
@@ -648,16 +671,7 @@ function checkInlineCatalogCall(
     const nsArg = node.arguments[0];
     nsVal = nsArg ? getStaticStringValue(nsArg) : null;
     if (nsVal !== null) {
-      const prev = seenNamespaces.get(nsVal);
-      if (prev !== undefined) {
-        const fnLabel =
-          kind === "app" ? "createAppI18n" : "createSharedTranslator";
-        errors.push(
-          `Duplicate ${fnLabel} namespace "${nsVal}" in ${rel} (already declared in ${prev})`,
-        );
-      } else {
-        seenNamespaces.set(nsVal, rel);
-      }
+      registerSeenNamespace(seenNamespaces, nsVal, rel, errors);
     }
   }
 
@@ -695,9 +709,13 @@ function checkInlineCatalogCall(
   }
 }
 
-function collectSharedUiNamespaces(rootDir, localeRegistry, errors) {
+function collectSharedUiNamespaces(
+  rootDir,
+  localeRegistry,
+  seenNamespaces,
+  errors,
+) {
   const sharedUiDir = join(rootDir, "packages", "shared-ui", "src");
-  const seenSharedNamespaces = new Map();
   const sharedUiEnNamespaces = new Map();
   if (!existsSync(sharedUiDir)) return sharedUiEnNamespaces;
 
@@ -717,7 +735,7 @@ function collectSharedUiNamespaces(rootDir, localeRegistry, errors) {
           sf,
           node,
           "shared-ui",
-          seenSharedNamespaces,
+          seenNamespaces,
           sharedUiEnNamespaces,
           localeRegistry,
           errors,
@@ -1245,16 +1263,20 @@ export function scanRepository(rootDir) {
   const literalCounts = {};
   const literalOccurrences = [];
   const seenNamespaces = new Map();
+  for (const extraNs of KNOWN_EXTRA_CORE_NAMESPACES) {
+    seenNamespaces.set(extraNs, "built-in extra Core namespace");
+  }
   const appEnNamespaces = new Map();
   const localeRegistry = loadSupportedLocales(rootDir);
 
-  checkCoreAsyncNamespaces(rootDir, localeRegistry, errors);
+  checkCoreAsyncNamespaces(rootDir, localeRegistry, seenNamespaces, errors);
   checkPluginSidecarLocales(rootDir, localeRegistry, errors);
   checkPluginL3Locales(rootDir, localeRegistry, errors);
 
   const sharedUiEnNamespaces = collectSharedUiNamespaces(
     rootDir,
     localeRegistry,
+    seenNamespaces,
     errors,
   );
 
@@ -1275,12 +1297,16 @@ export function scanRepository(rootDir) {
 
     function visitCatalogs(node) {
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-        if (node.expression.text === "createAppI18n") {
+        if (
+          node.expression.text === "createAppI18n" ||
+          (node.expression.text === "createSharedTranslator" &&
+            rel.startsWith("apps/app/src/"))
+        ) {
           checkInlineCatalogCall(
             rel,
             sf,
             node,
-            "app",
+            node.expression.text === "createAppI18n" ? "app" : "shared-ui",
             seenNamespaces,
             appEnNamespaces,
             localeRegistry,

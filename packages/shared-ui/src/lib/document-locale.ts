@@ -9,18 +9,7 @@ export type SharedUiLocale = string;
 export const DEFAULT_SHARED_LOCALE = "en" as const;
 export const DOCUMENT_LOCALE_EVENT = "bb:locale-change";
 
-const BCP47_LOCALE_TAG_PATTERN = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u;
-const TRADITIONAL_CHINESE_SUBTAGS = new Set(["tw", "hk", "mo", "hant"]);
-
-function extractBcp47CoreSubtags(parts: readonly string[]): readonly string[] {
-  const core: string[] = [];
-  for (let index = 1; index < parts.length; index += 1) {
-    const part = parts[index];
-    if (!part || part.length === 1) break;
-    core.push(part);
-  }
-  return core;
-}
+const BCP47_LOCALE_TAG_PATTERN = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/u;
 
 function normalizeLookupKey(raw: string): string {
   return raw.trim().replaceAll("_", "-").toLowerCase();
@@ -28,9 +17,15 @@ function normalizeLookupKey(raw: string): string {
 
 function canonicalizeBcp47Tag(normalizedTag: string): string {
   const parts = normalizedTag.split("-").filter(Boolean);
+  let inExtension = false;
   return parts
     .map((part, index) => {
       if (index === 0) return part.toLowerCase();
+      if (part.length === 1) {
+        inExtension = true;
+        return part.toLowerCase();
+      }
+      if (inExtension) return part.toLowerCase();
       if (part.length === 4 && /^[a-z]+$/u.test(part)) {
         return part[0]!.toUpperCase() + part.slice(1).toLowerCase();
       }
@@ -40,30 +35,6 @@ function canonicalizeBcp47Tag(normalizedTag: string): string {
       return part.toLowerCase();
     })
     .join("-");
-}
-
-function buildLocaleLookupChain(rawLocale: string): readonly string[] {
-  const normalized = normalizeLookupKey(rawLocale);
-  if (!normalized || normalized === DEFAULT_SHARED_LOCALE) {
-    return [DEFAULT_SHARED_LOCALE];
-  }
-  const parts = normalized.split("-").filter(Boolean);
-  if (parts[0] === "zh") {
-    const coreSubtags = extractBcp47CoreSubtags(parts);
-    const canonicalChinese = coreSubtags.includes("hans")
-      ? "zh-cn"
-      : coreSubtags.some((part) => TRADITIONAL_CHINESE_SUBTAGS.has(part))
-        ? "zh-tw"
-        : "zh-cn";
-    const chain = [normalized];
-    for (const candidate of buildPluginLocaleLookupChain(canonicalChinese)) {
-      if (!chain.includes(candidate)) {
-        chain.push(candidate);
-      }
-    }
-    return chain;
-  }
-  return buildPluginLocaleLookupChain(normalized);
 }
 
 export function isSharedUiLocale(value: unknown): value is SharedUiLocale {
@@ -285,9 +256,10 @@ export function pickLocaleValue<T>(
       normalizedMap.set(normalizeLookupKey(key), value);
     }
   }
-  for (const candidate of buildLocaleLookupChain(locale)) {
-    if (normalizedMap.has(candidate)) {
-      return normalizedMap.get(candidate) as T;
+  for (const candidate of buildPluginLocaleLookupChain(locale)) {
+    const hit = normalizedMap.get(candidate);
+    if (hit !== undefined) {
+      return hit;
     }
   }
   return values[DEFAULT_SHARED_LOCALE];
@@ -371,7 +343,7 @@ export function createSharedTranslator<
   ): string {
     const hostTranslate =
       namespace !== undefined ? registeredLocaleSource?.translate : undefined;
-    for (const candidate of buildLocaleLookupChain(locale)) {
+    for (const candidate of buildPluginLocaleLookupChain(locale)) {
       if (hostTranslate !== undefined && namespace !== undefined) {
         const hostValue = hostTranslate(
           namespace,

@@ -20,79 +20,44 @@ import {
 } from "@get-bb/plugin-sdk/app";
 import { Icon, type IconName } from "@bb/shared-ui/icon";
 import { InfoListRow, InfoRowTime } from "@bb/shared-ui/info-list-row";
-import {
-  experimental_createPluginI18n,
-  experimental_getLocale,
-} from "@get-bb/plugin-sdk/app";
 import { OptionPicker } from "@bb/shared-ui/option-picker";
 import { ThreadUnarchiveButton } from "@bb/shared-ui/thread-unarchive-button";
+import {
+  createSharedTranslator,
+  getDocumentLocale,
+} from "@bb/shared-ui/lib/document-locale";
 import DirectoryRow from "../thread-info/directory-row";
 import EnvironmentRow from "../thread-info/environment-row";
 import ParentRow from "../thread-info/parent-row";
 import ThreadStorageSection from "../thread-info/thread-storage-section";
 
-const threadInfoI18n = experimental_createPluginI18n({
-  en: {
-    autoLabel: "Auto",
-    autoDesc: "Every finished turn, failure, and blocker",
-    stuckLabel: "When stuck",
-    stuckDesc: "Only failures, interruptions, and blockers",
-    offLabel: "Off",
-    offDesc: "Never",
-    notifyParent: "Notify parent",
-    failedParentNotifications: "Failed to change parent notifications.",
-    project: "Project",
-    environment: "Environment",
-    notCreated: "Not created",
-    provisioningFailed: "· provisioning failed",
-    failedToUnarchive: "Failed to unarchive thread.",
-    archived: "Archived",
-    threadFallback: "Thread {id}",
-    childThreads: "Child threads",
-    forks: "Forks",
+const threadInfoI18n = createSharedTranslator(
+  "core-contributions-thread-info-entries",
+  {
+    en: {
+      autoLabel: "Auto",
+      autoDesc: "Every finished turn, failure, and blocker",
+      stuckLabel: "When stuck",
+      stuckDesc: "Only failures, interruptions, and blockers",
+      offLabel: "Off",
+      offDesc: "Never",
+      notifyParent: "Notify parent",
+      failedParentNotifications: "Failed to change parent notifications.",
+      project: "Project",
+      environment: "Environment",
+      notCreated: "Not created",
+      provisioningFailed: "· provisioning failed",
+      failedToUnarchive: "Failed to unarchive thread.",
+      archived: "Archived",
+      threadFallback: "Thread {id}",
+      childThreads: "Child threads",
+      forks: "Forks",
+    },
   },
-  "zh-CN": {
-    autoLabel: "自动",
-    autoDesc: "每次完成、失败和受阻时均通知",
-    stuckLabel: "仅受阻时",
-    stuckDesc: "仅在失败、中断和受阻时通知",
-    offLabel: "关闭",
-    offDesc: "从不通知",
-    notifyParent: "通知父会话",
-    failedParentNotifications: "修改父会话通知设置失败。",
-    project: "项目",
-    environment: "环境",
-    notCreated: "未创建",
-    provisioningFailed: "· 初始化失败",
-    failedToUnarchive: "取消归档会话失败。",
-    archived: "已归档",
-    threadFallback: "会话 {id}",
-    childThreads: "子会话",
-    forks: "复刻分支",
-  },
-  "zh-TW": {
-    autoLabel: "自動",
-    autoDesc: "每次完成、失敗與受阻時均通知",
-    stuckLabel: "僅受阻時",
-    stuckDesc: "僅在失敗、中斷與受阻時通知",
-    offLabel: "關閉",
-    offDesc: "從不通知",
-    notifyParent: "通知父對話",
-    failedParentNotifications: "修改父對話通知設定失敗。",
-    project: "專案",
-    environment: "環境",
-    notCreated: "未建立",
-    provisioningFailed: "· 佈建失敗",
-    failedToUnarchive: "取消封存對話失敗。",
-    archived: "已封存",
-    threadFallback: "對話 {id}",
-    childThreads: "子對話",
-    forks: "分支對話",
-  },
-});
+);
 
 function ParentNotificationsRow({ threadId }: ExperimentalThreadInfoProps) {
-  const { t } = threadInfoI18n.useI18n();
+  const { t } = threadInfoI18n.useTranslate();
   const { thread } = useThread(threadId);
   const sdk = useSdk();
   const [isPending, setIsPending] = useState(false);
@@ -142,7 +107,7 @@ function ParentNotificationsRow({ threadId }: ExperimentalThreadInfoProps) {
 }
 
 function ProjectRow({ projectId }: ExperimentalThreadInfoProps) {
-  const { t } = threadInfoI18n.useI18n();
+  const { t } = threadInfoI18n.useTranslate();
   const { projects } = useSidebarThreads({
     experimental_paginateActive: true,
   });
@@ -162,7 +127,7 @@ function ProjectRow({ projectId }: ExperimentalThreadInfoProps) {
 function EnvironmentProvisioningFailureRow({
   threadId,
 }: ExperimentalThreadInfoProps) {
-  const { t } = threadInfoI18n.useI18n();
+  const { t } = threadInfoI18n.useTranslate();
   const { thread } = useThread(threadId);
   if (
     thread === null ||
@@ -184,7 +149,7 @@ function EnvironmentProvisioningFailureRow({
 }
 
 function ArchivedRow({ threadId }: ExperimentalThreadInfoProps) {
-  const { t } = threadInfoI18n.useI18n();
+  const { t } = threadInfoI18n.useTranslate();
   const { thread } = useThread(threadId);
   const sdk = useSdk();
   const [isPending, setIsPending] = useState(false);
@@ -247,7 +212,7 @@ function rawDisplayTitle(thread: PluginSidebarThread): string {
   if (thread.titleFallback && thread.titleFallback.trim().length > 0) {
     return thread.titleFallback;
   }
-  return threadInfoI18n.tFor(experimental_getLocale(), "threadFallback", {
+  return threadInfoI18n.translate(getDocumentLocale(), "threadFallback", {
     id: thread.id.slice(0, 8),
   });
 }
@@ -306,7 +271,7 @@ function ChildThreadsSection({
   projectId,
   threadId,
 }: ExperimentalThreadInfoProps) {
-  const { t } = threadInfoI18n.useI18n();
+  const { t } = threadInfoI18n.useTranslate();
   const { threads } = useSidebarThreads({
     experimental_projectFilter: { projectId, parentThreadId: threadId },
   });
@@ -323,7 +288,7 @@ function ChildThreadsSection({
 }
 
 function ForksSection({ projectId, threadId }: ExperimentalThreadInfoProps) {
-  const { t } = threadInfoI18n.useI18n();
+  const { t } = threadInfoI18n.useTranslate();
   const { threads } = useSidebarThreads({
     experimental_projectFilter: { projectId, sourceThreadId: threadId },
   });

@@ -45,7 +45,7 @@ export interface LocaleDefinition {
   readonly id: SupportedLocale;
   readonly nativeLabel: string;
   readonly matchPrefixes: readonly string[];
-  readonly completeness?: "complete" | "partial";
+  readonly completeness?: "complete";
 }
 
 export function isSupportedLocale(value: unknown): value is SupportedLocale {

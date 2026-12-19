@@ -10,9 +10,9 @@ import {
   CopyableInlineLabelView,
   useCopiedFeedback,
 } from "@bb/shared-ui/copy-button";
-import { experimental_createPluginI18n } from "@get-bb/plugin-sdk/app";
 import { formatHomePathForDisplay } from "@bb/shared-ui/lib/utils";
 import { useFittedPathMiddle } from "@bb/shared-ui/truncate-path-middle";
+import { createSharedTranslator } from "@bb/shared-ui/lib/document-locale";
 
 function measureCopyIconWidth(container: HTMLElement): number {
   const label = container.querySelector("button");
@@ -22,29 +22,20 @@ function measureCopyIconWidth(container: HTMLElement): number {
   return icon.getBoundingClientRect().width + (Number.isNaN(gap) ? 0 : gap);
 }
 
-const directoryRowI18n = experimental_createPluginI18n({
-  en: {
-    directoryCopied: "Directory copied",
-    failedToCopyDirectory: "Failed to copy directory",
-    directory: "Directory",
-    copyDirectory: "Copy directory",
+const directoryRowI18n = createSharedTranslator(
+  "core-contributions-directory-row",
+  {
+    en: {
+      directoryCopied: "Directory copied",
+      failedToCopyDirectory: "Failed to copy directory",
+      directory: "Directory",
+      copyDirectory: "Copy directory",
+    },
   },
-  "zh-CN": {
-    directoryCopied: "目录已复制",
-    failedToCopyDirectory: "复制目录失败",
-    directory: "目录",
-    copyDirectory: "复制目录",
-  },
-  "zh-TW": {
-    directoryCopied: "目錄已複製",
-    failedToCopyDirectory: "複製目錄失敗",
-    directory: "目錄",
-    copyDirectory: "複製目錄",
-  },
-});
+);
 
 function DirectoryValue({ path }: { path: string }) {
-  const { t } = directoryRowI18n.useI18n();
+  const { t } = directoryRowI18n.useTranslate();
   const { containerRef, fitted } = useFittedPathMiddle<HTMLDivElement>(
     formatHomePathForDisplay(path),
     measureCopyIconWidth,
