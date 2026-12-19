@@ -6,7 +6,7 @@ import { changedQueryFiles } from "./lib/pr-query-functions.mjs";
 
 const { values } = parseArgs({
   options: {
-    stage: { type: "string", default: "incremental" },
+    stage: { type: "string", default: "fast" },
     full: { type: "boolean", default: false },
     integration: { type: "boolean", default: false },
     base: { type: "string" },

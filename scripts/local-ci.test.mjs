@@ -77,6 +77,12 @@ await test("parseCliArgs keeps the existing contract and validates new isolation
     "60000",
   ]);
   assert.equal(parsed.postPr, 103);
+  assert.equal(parsed.stage, "fast");
+  for (const stage of ["fast", "incremental", "full"]) {
+    const run = parseCliArgs(["--stage", stage, "--post-pr", "103"]);
+    assert.equal(run.stage, stage);
+    assert.equal(run.full, stage === "full");
+  }
   assert.equal(parsed.dryRun, true);
   assert.deepEqual(parsed.only, ["version-lockstep", "repo-rules"]);
   assert.equal(parsed.queueTimeoutMs, 60_000);
@@ -136,6 +142,7 @@ await test("formatMarkdownReport distinguishes passed, skipped, reused and unver
     baseRef: "origin/main",
     baseSha: "1234567890abcdef1234567890abcdef12345678",
     dirty: false,
+    stage: "fast",
     planReason: "Affected checks for 2 changed paths",
     durationMs: 12_500,
     nodeVersion: "v24.22.1",
@@ -203,6 +210,7 @@ await test("formatMarkdownReport distinguishes passed, skipped, reused and unver
   assert.match(md, /Local Equivalent CI \(FAIL\)/);
   assert.match(md, /Execution mode.*docker/u);
   assert.match(md, /Image.*sha256:image/u);
+  assert.match(md, /Selection\*\*: fast \/ Affected checks/u);
   assert.match(md, /Reused stages/u);
   assert.match(md, /Unverified Platform Coverage/u);
   assert.match(md, /skipped \(no bb-box inputs changed\)/u);
@@ -248,6 +256,8 @@ await test(
       assert.equal(result.status, 0, result.stderr);
       const payload = JSON.parse(result.stdout);
       assert.equal(payload.dryRun, true);
+      assert.equal(payload.stage, "fast");
+      assert.doesNotMatch(payload.planReason, /preview/iu);
       assert.equal(payload.executionMode, "native");
       assert.equal(payload.diagnostics, true);
       assert.equal(payload.steps[0].id, "version-lockstep");

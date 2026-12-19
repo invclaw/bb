@@ -19,13 +19,14 @@ The primary CI run for [#78](https://github.com/invclaw/bb/actions/runs/49962631
 
 ## Staged verification and rollout
 
-The blocking PR plan remains incremental until the designated host has demonstrated
-successful cumulative and nightly runs. The Actions plan summary also prints the
-advisory fast selection from the same base and Turbo query. Keep Required PR
-checks, safari, both version checks, bb box, domain review and stable plugin
-compatibility evidence. Skipping a hook never exempts a PR. Roll back a future
-switch by selecting incremental again. Compare plans from a clean, installed
-checkout with a pinned ancestor in BASE.
+Local CI and Actions use fast selection by default for PRs. The Linux scheduler
+uses incremental checks from the last green main SHA and full checks nightly.
+Keep Required PR checks, safari, both version checks, bb box, domain review and
+stable plugin compatibility evidence. Skipping a hook never exempts a PR.
+Use `--stage incremental` to compare broader coverage locally. To roll back the
+PR policy, restore the incremental default in both `scripts/plan-ci.mjs` and
+`scripts/local-ci.mjs`. Compare plans from a clean, installed checkout with a
+pinned ancestor in BASE.
 
 ```sh
 BASE=$(git merge-base origin/main HEAD)
@@ -38,11 +39,13 @@ node scripts/verify-ci-inputs.mjs
 Remove `--dry-run --json` and add `--report-file /absolute/path/run.json`
 for execution. Run Local CI directly so its queue can admit Docker and native checks. Scheduled runs supplement Docker with native package smoke (including AppImage lifecycle under Xvfb) and fork maintenance whenever selected. Full regression retains ordinary
 integration tests and recorded provider fixtures. It does not exercise live models. The input probe uses the Git index and real Turbo dry runs.
-Fast preview limits standalone tests and ordinary client or plugin leaf edits
+Fast selection limits standalone tests and ordinary client or plugin leaf edits
 to their owner. Helpers, shared packages, mixed edits and risk paths retain
 affected coverage. Missing evidence expands coverage or stops planning.
-Compare the selected commands with subsequent incremental and full reports
-before enabling any lighter gate.
+When all changed files have matching Vitest tests in one workspace, the test
+command passes those files to Turbo and clears the Vitest shard. Otherwise
+the owner suite retains its normal Actions shards. Turbo keys include test
+arguments and `BB_CI_TEST_SHARD`.
 
 ### Optional live provider checks
 

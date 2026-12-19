@@ -163,7 +163,9 @@ function concurrency(ctx, maximum = 4) {
 
 function testShardEnv(ctx, shard, includeShard = false) {
   const env = {};
-  if (includeShard && shard.vitestShard) {
+  if (shard.testFiles?.length) {
+    env.BB_CI_TEST_SHARD = "";
+  } else if (includeShard && shard.vitestShard) {
     env.BB_CI_TEST_SHARD = shard.vitestShard;
   }
   const server =

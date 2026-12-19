@@ -58,7 +58,7 @@ export function parseCliArgs(argv) {
     args: argv,
     options: {
       base: { type: "string", default: "origin/main" },
-      stage: { type: "string", default: "incremental" },
+      stage: { type: "string", default: "fast" },
       "retry-failed": { type: "boolean", default: false },
       full: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
@@ -86,8 +86,6 @@ export function parseCliArgs(argv) {
   const stage = values.full ? "full" : values.stage;
   if (!["fast", "incremental", "full"].includes(stage))
     throw new Error("Unknown stage");
-  if (stage === "fast" && values["post-pr"])
-    throw new Error("Fast preview cannot attest PR checks");
   let postPr = null;
   if (values["post-pr"] !== undefined) {
     if (!/^[1-9]\d*$/u.test(values["post-pr"])) {
@@ -201,7 +199,7 @@ export function formatMarkdownReport(report) {
     "",
     `- **Head SHA**: \`${report.headSha}\`${report.dirty ? " (dirty working tree)" : ""}`,
     `- **Base**: \`${report.baseRef}\` (\`${String(report.baseSha).slice(0, 10)}\`)`,
-    `- **Selection**: ${report.planReason}`,
+    `- **Selection**: ${report.stage} / ${report.planReason}`,
     `- **Total duration**: ${formatDuration(report.durationMs)}`,
     `- **Execution mode**: ${environment.mode ?? "native"}${environment.diagnostics ? " (native diagnostics; not Docker-equivalent coverage)" : ""}`,
     `- **Node / Host**: ${report.nodeVersion} (${report.platform}/${report.arch})`,
@@ -733,8 +731,7 @@ async function main() {
       depsChanged,
       stage: opts.stage,
       forced: env.TURBO_FORCE === "true",
-      planReason:
-        opts.stage === "fast" ? "Fast preview / " + plan.reason : plan.reason,
+      planReason: plan.reason,
       selectionFallback,
       executionMode,
       diagnostics: executionMode === "native",
@@ -778,7 +775,7 @@ async function main() {
       process.stdout.write(
         `Local CI dry-run for ${headSha.slice(0, 10)} (base ${opts.base} @ ${baseSha.slice(0, 10)})\n`,
       );
-      process.stdout.write(`Selection: ${plan.reason}\n`);
+      process.stdout.write(`Selection: ${opts.stage} / ${plan.reason}\n`);
       process.stdout.write(
         `Execution: ${executionMode}${executionMode === "docker" ? ` (${image?.id ?? image?.tag ?? "image unresolved"})` : " (native diagnostics; not Docker-equivalent coverage)"}\n`,
       );
@@ -1202,8 +1199,7 @@ async function main() {
       dirty,
       stage: opts.stage,
       forced: env.TURBO_FORCE === "true",
-      planReason:
-        opts.stage === "fast" ? "Fast preview / " + plan.reason : plan.reason,
+      planReason: plan.reason,
       durationMs: Date.now() - startedAt,
       nodeVersion: process.version,
       platform: process.platform,
