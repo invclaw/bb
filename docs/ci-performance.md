@@ -158,13 +158,21 @@ ID. `--native-diagnostics` runs on the host for investigation and is
 reported separately; it is not equivalent coverage. `docker/local-ci/README.md`
 documents the reproducible build and shared-digest update process.
 
-Heavy runs reserve capacity through `scripts/ci-queue.mjs`, a host-wide queue
-shared by all worktrees. A capable host may admit up to two Docker verification
-jobs; native verification owns the single fixed `bb-local-verification` scope,
-waits for any current owner instead of interrupting it, and is exclusive. A small host starts with one heavy slot in either mode. Package
-scopes remain serialized as a single host-wide job. Lightweight checks may use
-remaining capacity, and an older request that cannot fit is bypassed at
-most twice before the next fitting slot is reserved for it. Capacity comes from
+Local CI reserves capacity through `scripts/ci-queue.mjs`, a host-wide queue
+shared by all worktrees. A capable host may admit two heavy Docker verification
+jobs. Small hosts start with one heavy slot. Native verification is exclusive
+and waits for the fixed `bb-local-verification` scope. Package runs serialize
+with each other and with heavy checks.
+
+For a lightweight documentation or maintenance plan, Docker installs only root
+dependencies with install scripts disabled. Safari, the provider ratchet,
+repository rules, fixtures, formatting, lint and the other mandatory checks still
+run. If any check requires broader dependencies, the plan keeps its heavy or
+package reservation. A light run needs one CPU and 1 GiB and can share a host
+with Docker packaging when both fit. A waiting job that fits goes first. One
+that cannot fit may be bypassed at most twice, and a waiting exclusive native
+job reserves the next slot. The preview uses the same admission rules.
+Capacity comes from
 effective CPU, memory and ancestor limits and never treats an unknown limit as
 unlimited. Cancellation and crashed owners release reservations; a surviving
 container keeps its reservation until it exits. `node scripts/ci-queue.mjs

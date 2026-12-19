@@ -11,8 +11,9 @@ import {
   frozenEnv,
   formatMarkdownReport,
   parseCliArgs,
+  queueProfile,
 } from "./local-ci.mjs";
-import { dedupeTestShards } from "./lib/ci-checks.mjs";
+import { dedupeTestShards, selectCiChecks } from "./lib/ci-checks.mjs";
 import { QueueStore } from "./ci-queue.mjs";
 
 function cli(args, env = {}) {
@@ -376,4 +377,44 @@ await test("formatDuration rounds long stages without losing seconds", () => {
   assert.equal(formatDuration(65_000), "1m05s");
   assert.equal(formatDuration(3_599_600), "1h00m00s");
   assert.equal(formatDuration(3_600_000), "1h00m00s");
+});
+
+await test("Docker documentation checks fit the light profile without dropping Safari or lint", () => {
+  const selection = { lightweight: true, tests: { include: [] } };
+  const checks = (executionMode) =>
+    selectCiChecks({
+      repoRoot: process.cwd(),
+      selection,
+      executionMode,
+      mode: "local",
+      changedFiles: ["docs/ROADMAP.md"],
+      baseSha: "base",
+      baseRef: "origin/main",
+    }).checks;
+  const docker = checks("docker");
+  for (const id of [
+    "safari",
+    "lightweight-lint",
+    "maintenance-fixtures",
+    "repo-rules",
+  ])
+    assert.ok(
+      docker.some((check) => check.id === id),
+      id,
+    );
+  assert.equal(queueProfile(docker, "docker", selection), "light");
+  assert.equal(queueProfile(checks("native"), "native", selection), "heavy");
+  assert.equal(queueProfile(docker, "docker", {}), "heavy");
+  assert.equal(
+    queueProfile(
+      [...docker, { id: "build", nativeIsolation: true }],
+      "docker",
+      selection,
+    ),
+    "heavy",
+  );
+  assert.equal(
+    queueProfile([...docker, { profile: "package" }], "docker", selection),
+    "package",
+  );
 });

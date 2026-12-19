@@ -26,7 +26,7 @@ import {
   touchesForkMaintenance,
 } from "./lib/ci-checks.mjs";
 import { executeChecks } from "./lib/ci-execute.mjs";
-import { QueueStore, defaultQueueDir, planAllocation } from "./ci-queue.mjs";
+import { QueueStore, defaultQueueDir, evaluateWaiters } from "./ci-queue.mjs";
 import { ReceiptStore, computeReceiptInputs } from "./ci-receipts.mjs";
 import {
   buildKey,
@@ -52,7 +52,6 @@ export {
 };
 
 const GiB = 1024 ** 3;
-const QUEUE_PROFILES = new Set(["light", "heavy", "package"]);
 
 export function parseCliArgs(argv) {
   const { values } = parseArgs({
@@ -459,8 +458,23 @@ function resolveChecks({
   };
 }
 
-function queueProfile(checks) {
+export function queueProfile(checks, executionMode, selection) {
   if (checks.some((check) => check.profile === "package")) return "package";
+  if (
+    executionMode === "docker" &&
+    selection.lightweight &&
+    checks.every(
+      (check) =>
+        !check.nativeIsolation ||
+        [
+          "safari",
+          "provider-ratchet",
+          "repo-rules",
+          "lightweight-lint",
+        ].includes(check.id),
+    )
+  )
+    return "light";
   if (checks.some((check) => check.nativeIsolation)) return "heavy";
   return "light";
 }
@@ -489,31 +503,28 @@ function describeImage(repoRoot) {
   }
 }
 
-function previewQueue({
-  opts,
-  profile,
-  checks,
-  receipts,
-  ctx,
-  imageId,
-  exclusive,
-}) {
+function previewQueue({ opts, profile, exclusive }) {
   if (!opts.queueEnabled)
     return { enabled: false, reason: "queue disabled by --no-queue" };
   const store = new QueueStore({
     dir: opts.queueDir ?? defaultQueueDir(),
   });
   const status = store.status({ writeRecovered: false });
-  const allocation = planAllocation({
+  const waiter = {
+    token: "preview",
     profile,
-    capacity: status.capacity,
-    reservations: status.active,
-    env: process.env,
     exclusive,
+    createdAt: Date.now(),
+  };
+  const allocation = evaluateWaiters({
+    profile,
+    token: waiter.token,
+    capacity: status.capacity,
+    state: {
+      reservations: status.active,
+      waiters: [...status.waiters, waiter],
+    },
   });
-  const ahead = status.waiters.filter(
-    (entry) => entry.profile === profile,
-  ).length;
   return {
     enabled: true,
     dir: status.dir,
@@ -525,7 +536,7 @@ function previewQueue({
       memoryMaxBytes: entry.memoryMaxBytes,
     })),
     waiters: status.waiters.length,
-    position: allocation.admitted ? ahead + 1 : ahead + 2,
+    position: allocation.position ?? status.waiters.length + 1,
     admittedNow: allocation.admitted,
     reason: allocation.admitted
       ? "capacity is available; a run would acquire a slot"
@@ -700,17 +711,9 @@ async function main() {
     budget: provisional,
     imageId,
   };
-  const profile = queueProfile(selected.checks);
-  const exclusive = executionMode === "native" && profile === "heavy";
-  const queuePreview = previewQueue({
-    opts,
-    profile,
-    checks: selected.checks,
-    receipts: receiptStore,
-    ctx,
-    imageId,
-    exclusive,
-  });
+  const profile = queueProfile(selected.checks, executionMode, plan);
+  const exclusive = executionMode === "native";
+  const queuePreview = previewQueue({ opts, profile, exclusive });
   if (opts.listChecks) {
     for (const check of selected.checks) {
       process.stdout.write(`${check.id}\t${check.reason}\n`);
@@ -850,7 +853,7 @@ async function main() {
         label: `${repoRoot.split("/").at(-1)}@${headSha.slice(0, 8)}`,
         cwd: repoRoot,
         timeoutMs: opts.queueTimeoutMs,
-        exclusive: executionMode === "native" && profile === "heavy",
+        exclusive,
         onWait: (decision) => {
           const text = `queue position ${decision.position}: ${decision.reason}`;
           if (text !== lastWait) {
@@ -952,6 +955,7 @@ async function main() {
               "[docker] bootstrapping workspace dependencies\n",
             );
             const boot = bootstrapDocker(workspaceRun, {
+              rootOnly: profile === "light",
               logPath: join(logDir, "docker-bootstrap.log"),
             });
             if (boot.exitCode !== 0) {

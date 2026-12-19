@@ -196,7 +196,25 @@ await test("package scopes are serialized and block other heavy work", () => {
     capacity: large,
     reservations: [reservation({ profile: "package" })],
   });
-  assert.equal(light.admitted, false);
+  assert.equal(light.admitted, true);
+  assert.equal(light.allocation.cpuQuotaPercent, 100);
+  assert.equal(light.allocation.memoryMaxBytes, GiB);
+  const withLight = planAllocation({
+    profile: "package",
+    capacity: large,
+    reservations: [reservation({ ...light.allocation, profile: "light" })],
+  });
+  assert.equal(withLight.admitted, true);
+  for (const profile of ["heavy", "package"]) {
+    assert.equal(
+      planAllocation({
+        profile,
+        capacity: large,
+        reservations: [reservation({ profile: "package" })],
+      }).admitted,
+      false,
+    );
+  }
   const alone = planAllocation({
     profile: "package",
     capacity: large,
@@ -566,4 +584,27 @@ await test("unknown or unsafe capacity is refused instead of treated as unlimite
       }),
     /1 or 2/u,
   );
+});
+
+await test("a light request can pass a blocked heavy waiter during Docker packaging within both limits", () => {
+  const active = reservation({ profile: "package" });
+  const waiters = [
+    { token: "build", profile: "heavy", createdAt: 1 },
+    { token: "docs", profile: "light", createdAt: 2 },
+  ];
+  const decide = (overrides = {}) =>
+    evaluateWaiters({
+      state: { reservations: [{ ...active, ...overrides }], waiters },
+      capacity: capacity({ cpus: 9, available: 11 * GiB }),
+      profile: "light",
+      token: "docs",
+    });
+  const fit = decide();
+  assert.equal(fit.admitted, true);
+  assert.equal(fit.waiterIncrements.get("build"), 1);
+  assert.equal(decide({ cpuQuotaPercent: 801 }).admitted, false);
+  assert.equal(decide({ memoryMaxBytes: 8 * GiB + 1 }).admitted, false);
+  assert.equal(decide({ exclusive: true }).admitted, false);
+  waiters[0].bypasses = 2;
+  assert.equal(decide().admitted, false);
 });

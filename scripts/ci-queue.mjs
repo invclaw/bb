@@ -264,22 +264,22 @@ export function planAllocation({
   const activePackage = reservations.find(
     (entry) => entry.profile === "package",
   );
-  if (profile === "package" && reservations.length > 0) {
+  if (profile === "package" && activeHeavy.length > 0) {
     return {
       admitted: false,
       reason:
         activePackage !== undefined
           ? "waiting for the active package job to finish (package scopes are serialized)"
-          : `waiting for ${reservations.length} active reservation(s) to finish (package scopes are serialized)`,
+          : `waiting for ${activeHeavy.length} heavy reservation(s) to finish (package scopes are serialized)`,
     };
   }
-  if (profile !== "package" && activePackage) {
+  if (profile === "heavy" && activePackage) {
     return {
       admitted: false,
       reason: "waiting for the active package job to finish",
     };
   }
-  if (profile !== "package" && reservations.some((entry) => entry.exclusive)) {
+  if (reservations.some((entry) => entry.exclusive)) {
     return {
       admitted: false,
       reason: "waiting for the exclusive native verification scope to finish",
