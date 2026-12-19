@@ -16,7 +16,7 @@ function createFixture(files) {
 }
 
 const VALID_BASELINE = JSON.stringify({
-  version: 1,
+  version: 2,
   total: 0,
   files: {},
 });
@@ -194,10 +194,12 @@ await test("fails on missing dictionary keys, extra keys, empty values, and plac
 await test("per-file ratchet rejects removing a literal from file A while adding a new one to file B", () => {
   const dir = createFixture({
     "scripts/i18n-baseline.json": JSON.stringify({
-      version: 1,
+      version: 2,
       total: 1,
       files: {
-        "apps/app/src/components/OldFile.tsx": 1,
+        "apps/app/src/components/OldFile.tsx": [
+          "[jsx-text] Untranslated button",
+        ],
       },
     }),
     "apps/app/src/components/OldFile.tsx": `export function OldFile() { return <div />; }`,
@@ -208,7 +210,7 @@ await test("per-file ratchet rejects removing a literal from file A while adding
     assert.equal(result.ok, false);
     assert.match(
       result.failures.join("\n"),
-      /New hardcoded user-visible literal\(s\) in apps\/app\/src\/components\/NewFile\.tsx: 1 > baseline 0/,
+      /NewFile\.tsx.*New \[jsx-text\] Untranslated button/,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -236,4 +238,125 @@ await test("validates plugin sidecar locales/*.json parity and schema", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+await test("detects exactly the ten UI strings in the source coverage matrix", (t) => {
+  const rootDir = createFixture({
+    "scripts/i18n-baseline.json": VALID_BASELINE,
+    "apps/app/src/Case.tsx": `export const a=<div>
+<button>Save current changes</button>
+<input placeholder="Search all messages"/>
+<Custom title="Select this folder"/>
+<span>{t("already.translated")}</span>
+</div>;
+toast.success("Copied to clipboard");
+console.warn("Background task stopped");
+const selector = "[data-check='active']";`,
+    "packages/shared-ui/src/Case.tsx":
+      "export const x=<button>Remove this item</button>;",
+    "plugins/fresh/app.tsx":
+      "export const x=<button>Create new profile</button>;",
+    "plugins/known/app.tsx":
+      "export const x=<button>Export project data</button>;",
+    "plugins/known/locales/zh-CN.json": "{}",
+    "apps/app/src/notice.ts": `appToast.error("Upload failed", {
+ description:"Choose another file"});
+console.error("Connection reset by peer");
+logger.info("Starting background worker");
+const route="/api/v1/jobs";
+throw new Error("Internal invariant violated");
+toast.success(\`Saved \${name} successfully\`);`,
+  });
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  const { result, ok } = runI18nCheck({ rootDir });
+  assert.equal(ok, false);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(
+    result.literalOccurrences.map((hit) => hit.text).sort(),
+    [
+      "Save current changes",
+      "Search all messages",
+      "Select this folder",
+      "Copied to clipboard",
+      "Remove this item",
+      "Create new profile",
+      "Export project data",
+      "Upload failed",
+      "Choose another file",
+      "Saved {} successfully",
+    ].sort(),
+  );
+});
+
+await test("covers carousel roles, application URL fallback, dialog and conditional copy", (t) => {
+  const rootDir = createFixture({
+    "scripts/i18n-baseline.json": VALID_BASELINE,
+    "packages/shared-ui/src/carousel.tsx": `const x=<div aria-roledescription="carousel"><div aria-roledescription="slide"/></div>`,
+    "apps/app/src/application-url.ts": `appToast.error(ok ? t("key") : "Couldn't open application link", {
+ description: error instanceof Error ? error.message : "Check that the destination app is installed."
+ });
+ toast(\`\${entry.hostName}: \${entry.errorMessage}\`);
+ toast(t("done"),{description: failed && \`Retry \${name}\`});
+ window.confirm("Delete this item?");`,
+    "plugins/fresh/Dialog.tsx": `const x=<Dialog title={busy ? "Please wait" : t("title")}>{ok && "Done"}</Dialog>`,
+  });
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  assert.deepEqual(
+    runI18nCheck({ rootDir })
+      .result.literalOccurrences.map((h) => h.text)
+      .sort(),
+    [
+      "carousel",
+      "slide",
+      "Couldn't open application link",
+      "Check that the destination app is installed.",
+      "Retry {}",
+      "Delete this item?",
+      "Please wait",
+      "Done",
+    ].sort(),
+  );
+});
+
+await test("only line moves and reductions preserve the literal multiset", (t) => {
+  const file = "apps/app/src/edit.tsx";
+  const prefix = "Long text ".repeat(10);
+  const button = (suffix) => `<button>${prefix}${suffix}</button>`;
+  const rootDir = createFixture({
+    "scripts/placeholder": "",
+    [file]: `<>${button("one")}${button("two")}</>`,
+  });
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  const check = (write = false) => runI18nCheck({ rootDir, write }).ok;
+  assert.equal(runI18nCheck({ rootDir, write: true, init: true }).ok, true);
+  const edit = (contents) => writeFileSync(join(rootDir, file), contents);
+  edit(`\n<>\n${button("two")}\n${button("one")}</>`);
+  assert.equal(check(), true);
+  for (const suffix of ["three", "one"]) {
+    edit(`<>${button("one")}${button(suffix)}</>`);
+    assert.equal(check(), false);
+    assert.equal(check(true), false);
+  }
+  edit(button("one"));
+  assert.equal(check(), false);
+  assert.equal(check(true), true);
+  assert.equal(check(), true);
+});
+
+await test("shared and plugin locale branches use the same ratchet as App copy", (t) => {
+  const rootDir = createFixture({
+    "scripts/i18n-baseline.json": VALID_BASELINE,
+    "packages/shared-ui/src/sign-in-panel.tsx":
+      'const label = locale === "zh-TW" || locale === "zh-CN" ? "完成" : "Complete";',
+    "plugins/fresh/branch.ts": `switch(state.language){case "pt-BR": break;}
+ if ("en" === currentLocale || lang.startsWith("ja")) show();`,
+  });
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  const outcome = runI18nCheck({ rootDir, write: true, init: true });
+  assert.equal(outcome.ok, false);
+  assert.equal(
+    outcome.failures.filter((msg) => msg.includes("hardcoded locale branch"))
+      .length,
+    5,
+  );
 });

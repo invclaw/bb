@@ -78,6 +78,9 @@ await test("buildCheckSteps produces lightweight steps for standalone script cha
     hasXvfb: false,
     queryArtifactsDir: "/tmp/qf",
   });
+  const guards = steps.find((step) => step.id === "plan-guards").args.join(" ");
+  assert.match(guards, /node scripts\/check-i18n\.mjs/u);
+  assert.match(guards, /node --test [^&]*scripts\/check-i18n\.test\.mjs/u);
   const ids = steps.map((step) => step.id);
   assert.deepEqual(ids, [
     "version-lockstep",

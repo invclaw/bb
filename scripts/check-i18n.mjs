@@ -49,6 +49,10 @@ const NON_UI_JSX_ELEMENTS = new Set([
 const VISIBLE_JSX_ATTRS = new Set([
   "placeholder",
   "aria-label",
+  "aria-roledescription",
+  "aria-description",
+  "aria-valuetext",
+  "alt",
   "title",
   "label",
   "description",
@@ -83,22 +87,7 @@ const LOCALE_BRANCH_ALLOWLIST = new Set([
   "apps/app/src/lib/relative-time.ts",
 ]);
 
-const NON_DEFAULT_LOCALE_TAGS = new Set([
-  "zh",
-  "zh-CN",
-  "zh-TW",
-  "zh-cn",
-  "zh-tw",
-  "zh-Hans",
-  "zh-Hant",
-  "ja",
-  "ko",
-  "fr",
-  "de",
-  "es",
-]);
-
-const PLUGIN_LOCALE_TAG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u;
+const LOCALE_TAG_RE = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u;
 const MAX_PLUGIN_LOCALE_BYTES = 128 * 1024;
 const ALLOWED_PLUGIN_LOCALE_SECTIONS = new Set([
   "manifest",
@@ -384,7 +373,7 @@ function checkPluginSidecarLocales(rootDir, errors) {
       const fullPath = join(localesDir, fileName);
       const rel = toPosix(relative(rootDir, fullPath));
       const tag = fileName.slice(0, -".json".length);
-      if (!PLUGIN_LOCALE_TAG_RE.test(tag)) {
+      if (!LOCALE_TAG_RE.test(tag)) {
         errors.push(`${rel}: invalid BCP-47 locale filename "${fileName}"`);
         continue;
       }
@@ -466,69 +455,65 @@ function checkPluginSidecarLocales(rootDir, errors) {
 }
 
 function isLocaleIdentifier(expr) {
-  if (ts.isIdentifier(expr)) {
-    return /^(?:locale|resolvedLocale|activeLocale|currentLocale|uiLocale|lang)$/u.test(
+  if (ts.isPropertyAccessExpression(expr)) return isLocaleIdentifier(expr.name);
+  return (
+    ts.isIdentifier(expr) &&
+    /^(?:locale|resolvedLocale|activeLocale|currentLocale|uiLocale|lang|language)$/u.test(
       expr.text,
-    );
-  }
-  if (ts.isPropertyAccessExpression(expr)) {
-    return expr.name.text === "locale" || expr.name.text === "language";
-  }
-  return false;
+    )
+  );
 }
 
-function checkLocaleBranches(rel, sf, errors) {
-  if (LOCALE_BRANCH_ALLOWLIST.has(rel)) return;
-  function visit(node) {
-    if (
-      ts.isBinaryExpression(node) &&
-      (node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
-        node.operatorToken.kind ===
-          ts.SyntaxKind.ExclamationEqualsEqualsToken ||
-        node.operatorToken.kind === ts.SyntaxKind.EqualsEqualsToken ||
-        node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsToken)
-    ) {
-      const isInequality =
-        node.operatorToken.kind ===
-          ts.SyntaxKind.ExclamationEqualsEqualsToken ||
-        node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsToken;
-      const leftStr = getStaticStringValue(node.left);
-      const rightStr = getStaticStringValue(node.right);
-      const checkSide = (literal, other) => {
-        if (literal === null || !isLocaleIdentifier(other)) return false;
-        if (NON_DEFAULT_LOCALE_TAGS.has(literal)) return true;
-        if (isInequality && literal === "en") return true;
-        return false;
-      };
-      if (checkSide(leftStr, node.right) || checkSide(rightStr, node.left)) {
-        const pos = sf.getLineAndCharacterOfPosition(node.getStart(sf));
-        errors.push(
-          `${rel}:${pos.line + 1}:${pos.character + 1}: hardcoded locale branch "${node.getText(sf)}" is forbidden in business logic (use i18n dictionary lookup instead)`,
-        );
-      }
-    }
-    ts.forEachChild(node, visit);
+function localeBranch(node) {
+  if (
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    node.expression.name.text === "startsWith" &&
+    isLocaleIdentifier(node.expression.expression)
+  ) {
+    const tag = node.arguments[0] && getStaticStringValue(node.arguments[0]);
+    if (tag && LOCALE_TAG_RE.test(tag.replace(/-$/u, "")))
+      return `${node.expression.getText()}(${tag})`;
   }
-  visit(sf);
+  if (
+    ts.isCaseClause(node) &&
+    isLocaleIdentifier(node.parent.parent.expression)
+  ) {
+    const tag = getStaticStringValue(node.expression);
+    if (tag && LOCALE_TAG_RE.test(tag)) return `case ${tag}`;
+  }
+  if (!ts.isBinaryExpression(node)) return null;
+  const op = ts.tokenToString(node.operatorToken.kind);
+  if (!["===", "!==", "==", "!="].includes(op)) return null;
+  for (const [subject, value] of [
+    [node.left, node.right],
+    [node.right, node.left],
+  ]) {
+    const tag = getStaticStringValue(value);
+    if (tag && LOCALE_TAG_RE.test(tag) && isLocaleIdentifier(subject))
+      return `${subject.getText()} ${op} ${tag}`;
+  }
+  return null;
 }
 
 export function isUserVisibleTextLiteral(raw) {
   const trimmed = raw.replace(/\s+/gu, " ").trim();
+  if (
+    /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u.test(
+      trimmed,
+    )
+  )
+    return true;
   if (trimmed.length < 2) return false;
   if (TECHNICAL_TOKEN_RE.test(trimmed)) return false;
-  if (/^[^A-Za-z\u4e00-\u9fff]+$/u.test(trimmed)) return false;
-  if (
-    /^(?:[a-z0-9_-]+:)?[a-z0-9_/-]+(?:\.[a-z0-9_-]+)*$/u.test(trimmed) &&
-    !trimmed.includes(" ")
-  ) {
-    const looksLikeSingleCapitalizedWord = /^[A-Z][a-z]{2,}$/u.test(trimmed);
-    if (!looksLikeSingleCapitalizedWord) return false;
-  }
+  if (/^[a-z]{2,}$/u.test(trimmed)) return true;
+  if (/^(?:[a-z0-9_-]+:)?[a-z0-9_/-]+(?:\.[a-z0-9_-]+)*$/u.test(trimmed))
+    return false;
   if (/^--[a-z0-9-]+$/u.test(trimmed)) return false;
   if (trimmed.includes("{{") || trimmed.includes("}}")) return false;
   if (/^[a-z]+(?:[A-Z][a-z0-9]+)+$/u.test(trimmed)) return false;
   if (/^[A-Z][A-Z0-9_]+$/u.test(trimmed)) return false;
-  return /[A-Za-z]{2,}|[\u4e00-\u9fff]/u.test(trimmed);
+  return /\p{L}{2,}/u.test(trimmed);
 }
 
 function getJsxTagName(tagNameNode) {
@@ -539,6 +524,7 @@ function getJsxTagName(tagNameNode) {
 
 function scanUserVisibleLiteralsInFile(rel, sf) {
   const occurrences = [];
+  const checkBranches = !LOCALE_BRANCH_ALLOWLIST.has(rel);
 
   function record(node, kind, value) {
     const pos = sf.getLineAndCharacterOfPosition(node.getStart(sf));
@@ -547,11 +533,62 @@ function scanUserVisibleLiteralsInFile(rel, sf) {
       line: pos.line + 1,
       column: pos.character + 1,
       kind,
-      text: value.replace(/\s+/gu, " ").trim().slice(0, 80),
+      text: value.replace(/\s+/gu, " ").trim(),
     });
   }
 
+  function scanValue(expr, kind) {
+    if (!expr) return;
+    if (
+      ts.isParenthesizedExpression(expr) ||
+      ts.isAsExpression(expr) ||
+      ts.isSatisfiesExpression(expr)
+    ) {
+      scanValue(expr.expression, kind);
+    } else if (ts.isConditionalExpression(expr)) {
+      scanValue(expr.whenTrue, kind);
+      scanValue(expr.whenFalse, kind);
+    } else if (ts.isBinaryExpression(expr)) {
+      const op = expr.operatorToken.kind;
+      if (
+        [
+          ts.SyntaxKind.BarBarToken,
+          ts.SyntaxKind.QuestionQuestionToken,
+          ts.SyntaxKind.PlusToken,
+        ].includes(op)
+      ) {
+        scanValue(expr.left, kind);
+        scanValue(expr.right, kind);
+      } else if (op === ts.SyntaxKind.AmpersandAmpersandToken)
+        scanValue(expr.right, kind);
+    } else if (ts.isTemplateExpression(expr)) {
+      const parts = [
+        expr.head.text,
+        ...expr.templateSpans.map((span) => span.literal.text),
+      ];
+      if (parts.some(isUserVisibleTextLiteral))
+        record(expr, kind, parts.join("{}"));
+      for (const span of expr.templateSpans) scanValue(span.expression, kind);
+    } else {
+      const text = getStaticStringValue(expr);
+      if (text !== null && isUserVisibleTextLiteral(text))
+        record(expr, kind, text);
+    }
+  }
+
   function visit(node, inNonUiTag) {
+    if (checkBranches) {
+      const branch = localeBranch(node);
+      if (branch) record(node, "hardcoded locale branch", branch);
+    }
+    if (
+      ts.isJsxExpression(node) &&
+      !inNonUiTag &&
+      !ts.isJsxAttribute(node.parent)
+    ) {
+      scanValue(node.expression, "jsx-text");
+    }
+
     if (ts.isJsxElement(node)) {
       const tagName = getJsxTagName(node.openingElement.tagName);
       const nextNonUi = inNonUiTag || NON_UI_JSX_ELEMENTS.has(tagName);
@@ -565,9 +602,7 @@ function scanUserVisibleLiteralsInFile(rel, sf) {
     if (ts.isJsxSelfClosingElement(node)) {
       const tagName = getJsxTagName(node.tagName);
       const nextNonUi = inNonUiTag || NON_UI_JSX_ELEMENTS.has(tagName);
-      if (!nextNonUi) {
-        visit(node.attributes, false);
-      }
+      visit(node.attributes, nextNonUi);
       return;
     }
 
@@ -584,28 +619,27 @@ function scanUserVisibleLiteralsInFile(rel, sf) {
         ? node.name.text
         : node.name.getText(sf);
       if (VISIBLE_JSX_ATTRS.has(attrName) && node.initializer) {
-        if (ts.isStringLiteral(node.initializer)) {
-          if (isUserVisibleTextLiteral(node.initializer.text)) {
-            record(
-              node.initializer,
-              `jsx-attr:${attrName}`,
-              node.initializer.text,
-            );
-          }
-        } else if (
-          ts.isJsxExpression(node.initializer) &&
-          node.initializer.expression
-        ) {
-          const val = getStaticStringValue(node.initializer.expression);
-          if (val !== null && isUserVisibleTextLiteral(val)) {
-            record(node.initializer.expression, `jsx-attr:${attrName}`, val);
-          }
-        }
+        scanValue(
+          ts.isJsxExpression(node.initializer)
+            ? node.initializer.expression
+            : node.initializer,
+          `jsx-attr:${attrName}`,
+        );
       }
-      return;
     }
 
     if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const dialogName = ts.isIdentifier(callee)
+        ? callee.text
+        : ts.isPropertyAccessExpression(callee) &&
+            ts.isIdentifier(callee.expression) &&
+            callee.expression.text === "window"
+          ? callee.name.text
+          : null;
+      if (dialogName && ["alert", "confirm", "prompt"].includes(dialogName)) {
+        scanValue(node.arguments[0], "dialog");
+      }
       let isToast = false;
       if (
         ts.isIdentifier(node.expression) &&
@@ -621,23 +655,14 @@ function scanUserVisibleLiteralsInFile(rel, sf) {
         isToast = true;
       }
       if (isToast) {
-        const firstArg = node.arguments[0];
-        if (firstArg) {
-          const val = getStaticStringValue(firstArg);
-          if (val !== null && isUserVisibleTextLiteral(val)) {
-            record(firstArg, "toast", val);
-          }
-        }
+        scanValue(node.arguments[0], "toast");
         const secondArg = node.arguments[1];
         if (secondArg && ts.isObjectLiteralExpression(secondArg)) {
           for (const prop of secondArg.properties) {
             if (!ts.isPropertyAssignment(prop)) continue;
             const propKey = getPropertyKeyName(prop.name);
             if (propKey === "description") {
-              const val = getStaticStringValue(prop.initializer);
-              if (val !== null && isUserVisibleTextLiteral(val)) {
-                record(prop.initializer, "toast-description", val);
-              }
+              scanValue(prop.initializer, "toast-description");
             }
           }
         }
@@ -661,19 +686,16 @@ export function scanRepository(rootDir) {
   checkPluginSidecarLocales(rootDir, errors);
 
   const codeFiles = [
-    ...collectFiles(rootDir, join(rootDir, "apps", "app", "src"), (rel) =>
-      /\.(tsx?|jsx?)$/u.test(rel),
-    ),
-    ...collectFiles(rootDir, join(rootDir, "plugins"), (rel) =>
-      /\.(tsx?|jsx?)$/u.test(rel),
-    ),
-  ];
+    "apps/app/src",
+    "packages/shared-ui/src",
+    "plugins",
+  ].flatMap((dir) =>
+    collectFiles(rootDir, join(rootDir, dir), (rel) => /\.[jt]sx?$/u.test(rel)),
+  );
 
   for (const { rel, fullPath } of codeFiles) {
     const content = readFileSync(fullPath, "utf8");
     const sf = parseSource(fullPath, content);
-
-    checkLocaleBranches(rel, sf, errors);
 
     function visitCatalogs(node) {
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
@@ -687,20 +709,10 @@ export function scanRepository(rootDir) {
     }
     visitCatalogs(sf);
 
-    const isAppTsx = rel.startsWith("apps/app/src/") && rel.endsWith(".tsx");
-    const isLocalizedPluginTsx =
-      rel.startsWith("plugins/") &&
-      rel.endsWith(".tsx") &&
-      existsSync(
-        join(rootDir, rel.split("/").slice(0, 2).join("/"), "locales"),
-      );
-
-    if (isAppTsx || isLocalizedPluginTsx) {
-      const hits = scanUserVisibleLiteralsInFile(rel, sf);
-      if (hits.length > 0) {
-        literalCounts[rel] = hits.length;
-        literalOccurrences.push(...hits);
-      }
+    const hits = scanUserVisibleLiteralsInFile(rel, sf);
+    if (hits.length > 0) {
+      literalCounts[rel] = hits.length;
+      literalOccurrences.push(...hits);
     }
   }
 
@@ -714,6 +726,7 @@ export function scanRepository(rootDir) {
 
   return {
     errors,
+    scannedFiles: codeFiles.length,
     literalCounts: sortedCounts,
     literalOccurrences,
     totalLiterals,
@@ -739,76 +752,50 @@ export function runI18nCheck({
     }
   }
 
-  if (write) {
-    let previous = null;
-    if (existsSync(baselinePath)) {
-      previous = JSON.parse(readFileSync(baselinePath, "utf8"));
+  const exists = existsSync(baselinePath);
+  if (!exists && !(write && init)) {
+    failures.push("Missing i18n baseline file");
+    return { ok: false, failures, result };
+  }
+  const baseline = exists
+    ? JSON.parse(readFileSync(baselinePath, "utf8"))
+    : { version: 2, files: {} };
+  if (baseline.version !== 2) {
+    failures.push("Expected version 2 of scripts/i18n-baseline.json");
+    return { ok: false, failures, result };
+  }
+
+  const remaining = new Map();
+  for (const [file, entries] of Object.entries(baseline.files)) {
+    const counts = new Map();
+    for (const entry of entries)
+      counts.set(entry, (counts.get(entry) ?? 0) + 1);
+    remaining.set(file, counts);
+  }
+  const files = {};
+  for (const hit of result.literalOccurrences) {
+    const key = `[${hit.kind}] ${hit.text}`;
+    (files[hit.file] ??= []).push(key);
+    const counts = remaining.get(hit.file);
+    const allowed = counts?.get(key) ?? 0;
+    if (allowed) counts.set(key, allowed - 1);
+    else if (exists)
+      failures.push(`${hit.file}:${hit.line}:${hit.column}: New ${key}`);
+  }
+  if (!write) {
+    for (const [file, counts] of remaining) {
+      if ([...counts.values()].some((n) => n > 0))
+        failures.push(
+          `${file}: baseline decreased, run node scripts/check-i18n.mjs --write`,
+        );
     }
-    if (!init && previous !== null) {
-      const prevFiles = previous.files ?? {};
-      for (const [file, count] of Object.entries(result.literalCounts)) {
-        const prevCount = prevFiles[file] ?? 0;
-        if (count > prevCount) {
-          failures.push(
-            `Refusing to raise i18n literal baseline for ${file}: ${prevCount} -> ${count} (translate new copy instead)`,
-          );
-        }
-      }
-    }
-    if (failures.length > 0) {
-      return { ok: false, failures, result };
-    }
-    const payload = {
-      version: 1,
-      description:
-        "Per-file ratchet baseline of remaining hardcoded user-visible TSX literals. Counts may only stay equal or decrease; new hardcoded UI copy fails CI.",
-      total: result.totalLiterals,
-      files: result.literalCounts,
-    };
+  } else if (!failures.length) {
+    for (const entries of Object.values(files)) entries.sort();
+    const payload = { version: 2, total: result.totalLiterals, files };
     writeFileSync(
       baselinePath,
       `${JSON.stringify(payload, null, 2)}\n`,
       "utf8",
-    );
-    return { ok: true, failures: [], result };
-  }
-
-  if (!existsSync(baselinePath)) {
-    failures.push(
-      `Missing i18n baseline file at ${toPosix(relative(targetRoot, baselinePath))}. Run node scripts/check-i18n.mjs --write --init to initialize.`,
-    );
-    return { ok: false, failures, result };
-  }
-
-  const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
-  const baseFiles = baseline.files ?? {};
-
-  for (const [file, count] of Object.entries(result.literalCounts)) {
-    const allowed = baseFiles[file] ?? 0;
-    if (count > allowed) {
-      const fileHits = result.literalOccurrences
-        .filter((hit) => hit.file === file)
-        .map(
-          (hit) =>
-            `    ${hit.file}:${hit.line}:${hit.column} [${hit.kind}] ${JSON.stringify(hit.text)}`,
-        )
-        .join("\n");
-      failures.push(
-        `New hardcoded user-visible literal(s) in ${file}: ${count} > baseline ${allowed}\n${fileHits}`,
-      );
-    }
-  }
-
-  const staleFiles = [];
-  for (const [file, allowed] of Object.entries(baseFiles)) {
-    const live = result.literalCounts[file] ?? 0;
-    if (live < allowed) {
-      staleFiles.push(`${file}: ${allowed} -> ${live}`);
-    }
-  }
-  if (staleFiles.length > 0) {
-    failures.push(
-      `i18n baseline decreased in ${staleFiles.length} file(s); run "node scripts/check-i18n.mjs --write" to lock in the improvement:\n  ${staleFiles.join("\n  ")}`,
     );
   }
 
@@ -835,7 +822,7 @@ function main() {
     process.exit(1);
   }
   process.stdout.write(
-    `i18n check passed (dictionaries valid, 0 forbidden locale branches, ${outcome.result.totalLiterals} tracked baseline literals across ${Object.keys(outcome.result.literalCounts).length} files).\n`,
+    `i18n check passed (dictionaries valid, ${outcome.result.scannedFiles} source files scanned, ${outcome.result.totalLiterals} tracked baseline occurrences across ${Object.keys(outcome.result.literalCounts).length} files).\n`,
   );
 }
 
