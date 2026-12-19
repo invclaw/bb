@@ -370,6 +370,47 @@ describe("bb settings commands", () => {
     );
   });
 
+  it("omits locale when updating normal settings against an older server lacking locale", async () => {
+    const { locale: _omitted, ...legacySettings } = defaultAppSettings;
+    const put = vi.fn(async ({ json }) => json);
+    stubServerApi({
+      "v1.system.config.$get": vi.fn(async () => ({
+        generalSettings: {
+          ...legacySettings,
+          showUnhandledProviderEvents: false,
+        },
+        experiments: defaultExperiments,
+      })),
+      "v1.system.providers.$get": vi.fn(async () => completedTurnProviders),
+      "v1.settings.general.$put": put,
+    });
+
+    await runCommand(
+      ["settings", "general", "showDiagnosticEvents", "true"],
+      register,
+    );
+    expect(put).toHaveBeenLastCalledWith({
+      json: { ...legacySettings, showDiagnosticEvents: true },
+    });
+    expect(Object.hasOwn(put.mock.calls[0]?.[0]?.json ?? {}, "locale")).toBe(
+      false,
+    );
+
+    await runCommand(
+      ["settings", "completed-turns", "claude-code", "collapse"],
+      register,
+    );
+    expect(put).toHaveBeenLastCalledWith({
+      json: {
+        ...legacySettings,
+        providerCompletedTurnDisplay: { "claude-code": "collapse" },
+      },
+    });
+    expect(Object.hasOwn(put.mock.calls[1]?.[0]?.json ?? {}, "locale")).toBe(
+      false,
+    );
+  });
+
   it("reads usage from a selected machine", async () => {
     const getUsage = vi.fn(async () => ({
       codex: { status: "unauthenticated" },

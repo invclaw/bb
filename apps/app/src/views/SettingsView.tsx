@@ -1712,7 +1712,6 @@ export function SettingsView() {
         setupGuideDisabled={systemConfigQuery.data === undefined}
         onReplaySetupGuide={() =>
           updateGeneralSettingsMutation.mutate({
-            ...generalSettings,
             onboardingCompletedAt: null,
           })
         }
@@ -1744,7 +1743,6 @@ export function SettingsView() {
           }
           onKeepHistoryAfterContextClearChange={(enabled) =>
             updateGeneralSettingsMutation.mutate({
-              ...generalSettings,
               keepHistoryAfterContextClear: enabled,
             })
           }
@@ -1775,7 +1773,6 @@ export function SettingsView() {
           terminalCopyOnSelect={generalSettings.terminalCopyOnSelect}
           onTerminalCopyOnSelectChange={(enabled) =>
             updateGeneralSettingsMutation.mutate({
-              ...generalSettings,
               terminalCopyOnSelect: enabled,
             })
           }
