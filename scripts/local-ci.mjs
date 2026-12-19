@@ -463,16 +463,7 @@ export function queueProfile(checks, executionMode, selection) {
   if (
     executionMode === "docker" &&
     selection.lightweight &&
-    checks.every(
-      (check) =>
-        !check.nativeIsolation ||
-        [
-          "safari",
-          "provider-ratchet",
-          "repo-rules",
-          "lightweight-lint",
-        ].includes(check.id),
-    )
+    checks.every((check) => ["none", "root"].includes(check.dependencyScope))
   )
     return "light";
   if (checks.some((check) => check.nativeIsolation)) return "heavy";
@@ -950,7 +941,9 @@ async function main() {
             join(workspaceRun.paths.outputsDir, "query-functions"),
             0o777,
           );
-          if (selected.checks.some((entry) => entry.needsDeps)) {
+          if (
+            selected.checks.some((entry) => entry.dependencyScope !== "none")
+          ) {
             process.stderr.write(
               "[docker] bootstrapping workspace dependencies\n",
             );
