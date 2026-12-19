@@ -32,6 +32,16 @@ function normalizeLocaleKey(raw: string): string {
   return raw.trim().replaceAll("_", "-").toLowerCase();
 }
 
+function extractBcp47CoreSubtags(parts: readonly string[]): readonly string[] {
+  const core: string[] = [];
+  for (let index = 1; index < parts.length; index += 1) {
+    const part = parts[index];
+    if (!part || part.length === 1) break;
+    core.push(part);
+  }
+  return core;
+}
+
 export function buildPluginLocaleLookupChain(
   rawLocale: string,
 ): readonly string[] {
@@ -41,7 +51,6 @@ export function buildPluginLocaleLookupChain(
   }
   const parts = normalized.split("-").filter(Boolean);
   const primary = parts[0] ?? DEFAULT_LOCALE;
-  const subtags = parts.slice(1);
   const candidates: string[] = [];
   const push = (tag: string) => {
     if (tag && !candidates.includes(tag)) {
@@ -52,9 +61,10 @@ export function buildPluginLocaleLookupChain(
   push(normalized);
 
   if (primary === "zh") {
-    const isTraditional = subtags.some((subtag) =>
-      TRADITIONAL_CHINESE_SUBTAGS.has(subtag),
-    );
+    const coreSubtags = extractBcp47CoreSubtags(parts);
+    const isTraditional =
+      !coreSubtags.includes("hans") &&
+      coreSubtags.some((subtag) => TRADITIONAL_CHINESE_SUBTAGS.has(subtag));
     if (isTraditional) {
       push("zh-tw");
       push("zh-hant");

@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@bb/shared-ui/dialog";
-import { formatChildThreadCount } from "@/lib/child-thread-copy";
+import { useFormatChildThreadCount } from "@/lib/child-thread-copy";
 
 const CHILD_THREADS_PLACEHOLDER = "{childThreads}";
 
@@ -92,7 +92,8 @@ export function ThreadArchiveDialogContent<
   onOpenChange,
   onArchive,
 }: ThreadArchiveDialogContentProps<Target>) {
-  const { locale, t } = threadArchiveDialogI18n.useTranslate();
+  const { t } = threadArchiveDialogI18n.useTranslate();
+  const formatChildCount = useFormatChildThreadCount();
   const { childThreadCount, threads, stopsRunningWork } = target;
   const single = threads.length === 1;
 
@@ -125,7 +126,7 @@ export function ThreadArchiveDialogContent<
               <>
                 {before}
                 <span className="font-semibold">
-                  {formatChildThreadCount(childThreadCount, locale)}
+                  {formatChildCount(childThreadCount)}
                 </span>
                 {after}
               </>

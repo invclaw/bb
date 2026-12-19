@@ -4,7 +4,7 @@ import {
   ConfirmDeleteDialogContent,
 } from "@bb/shared-ui/confirm-delete-dialog";
 import { createAppI18n } from "@/lib/i18n/create-namespace";
-import { formatChildThreadCount } from "@/lib/child-thread-copy";
+import { useFormatChildThreadCount } from "@/lib/child-thread-copy";
 
 const CHILD_THREADS_PLACEHOLDER = "{childThreads}";
 
@@ -71,7 +71,8 @@ export function ThreadDeleteDialogContent<
   onOpenChange,
   onDelete,
 }: ThreadDeleteDialogContentProps<Target>) {
-  const { locale, t } = threadDeleteDialogI18n.useTranslate();
+  const { t } = threadDeleteDialogI18n.useTranslate();
+  const formatChildCount = useFormatChildThreadCount();
   const single = target.threads.length === 1;
   const count = target.threads.length;
 
@@ -92,7 +93,7 @@ export function ThreadDeleteDialogContent<
                   <>
                     {before}
                     <span className="font-semibold">
-                      {formatChildThreadCount(target.childThreadCount, locale)}
+                      {formatChildCount(target.childThreadCount)}
                     </span>
                     {after}
                   </>

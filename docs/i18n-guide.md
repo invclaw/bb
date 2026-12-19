@@ -171,6 +171,12 @@ pnpm run check:i18n
 node --test scripts/check-i18n.test.mjs
 ```
 
+To verify end-to-end low-cost locale extensibility in an isolated temporary worktree (registering a synthetic `ja` locale with standalone packs only, asserting strict diff boundaries, running `check-i18n.mjs`, multi-package typechecks, `@bb/app` and official plugin builds, and real Settings/runtime drills, then cleaning up automatically):
+
+```bash
+node scripts/verify-new-locale-registration.mjs
+```
+
 `scripts/check-i18n.mjs` runs automatically in both `scripts/local-ci.mjs` (`plan-guards`) and `.github/workflows/ci.yml`, enforcing:
 
 1. **Dynamic locale & dictionary discovery**: Reads `SUPPORTED_LOCALES` (including `completeness: "complete" | "partial"`) directly from `packages/domain/src/locale.ts`, discovers Core route namespaces (`apps/app/src/lib/i18n/*-messages.ts`), validates `apps/app/src/lib/i18n/locales/<locale>/core.json` against all `createAppI18n`, `createSharedTranslator`, and extra Core (`palette-*`, `plugins-*`) namespaces, and validates both plugin L1/L2 `locales/*.json` sidecars and plugin L3 `src/locales/*.json` catalogs—with zero hardcoded locale lists.
