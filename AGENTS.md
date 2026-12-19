@@ -35,14 +35,14 @@
 
 ## Build And Test
 
-- Run resource-heavy local builds, full-package tests, and source app launches through `scripts/run-resource-isolated -- <command>`; use `--profile package` for the serialized package build. Treat scope refusal or an OOM exit as a failed check. Keep only one scoped verification or package job active at a time.
+- Run resource-heavy local builds, full-package tests, and source app launches through `scripts/run-resource-isolated -- <command>`; use `--profile package` for the serialized package build. Treat scope refusal or an OOM exit as a failed check. Keep package scopes serialized. Native verification owns the single fixed `bb-local-verification` scope and is exclusive; Docker verification jobs may run concurrently only when the shared CI queue and frozen budget admit them, up to the queue's safe heavy-slot limit.
 - Use Turbo for builds, typechecks, and tests so upstream dependencies run first: `pnpm exec turbo run <task> --filter=@bb/<pkg>`. Use the package's actual name for other scopes. Bypass orchestration only for deliberate investigation; do not invoke package scripts or raw `tsc` routinely.
 - Generated modules are gitignored: `packages/templates/src/generated/`, `packages/plugin-build/src/generated/`, `packages/plugin-sdk/bundled-types/`, and the bb-plugin-authoring skill's `references/*-api-index.md` (the SDK export lists, from `packages/plugin-sdk/scripts/api-index.mjs`). Never commit them or add a `--check` mode. New generated modules need Turbo tasks with explicit inputs, outputs, and consumer dependencies.
 - If a plugin cannot resolve `@get-bb/plugin-sdk`, run `pnpm exec turbo run build:types --filter=@get-bb/plugin-sdk`.
 - Test plausible failure modes; avoid trivial getters/setters and framework wiring. Pipe slow test output to a file and inspect it.
 - Build Vitest projects with `sharedWorkerProjects` from `vitest.shared.ts`. Node tests share workers (`isolate: false`); DOM tests and files/helpers that mutate worker-global state receive isolated workers. Restore any global state a test changes.
-- On checkout, run `pnpm install --frozen-lockfile` to install the pre-commit hook. With install scripts disabled, run `node scripts/safari/install.mjs`. For a custom hook or `core.hooksPath`, follow [hook setup](scripts/safari/README.md). Verify with `git hook run pre-commit` and check for the repository rules and Safari scan output.
-- Before committing, run the affected typechecks and tests through Turbo. The hook checks staged formatting and lint, repository rules and Safari compatibility. Fix formatting with `pnpm exec oxfmt <paths>`, inspect lint with `pnpm exec oxlint <paths>` and rerun `node scripts/check-repo-rules.mjs` as needed.
+- On checkout, run `pnpm install --frozen-lockfile` to install the pre-commit and pre-push hooks. With install scripts disabled, run `node scripts/safari/install.mjs`. For a custom hook or `core.hooksPath`, follow [hook setup](scripts/safari/README.md). Verify with `git hook run pre-commit` and check for the repository rules and Safari scan output.
+- Run scoped typechecks and related tests through Turbo at push time. Use wider suites when needed. The commit hook checks staged formatting and lint, repository rules and Safari compatibility. Fix formatting with `pnpm exec oxfmt <paths>`, inspect lint with `pnpm exec oxlint <paths>` and rerun `node scripts/check-repo-rules.mjs` as needed.
 
 ## Issues, Pull Requests, And Operations
 
