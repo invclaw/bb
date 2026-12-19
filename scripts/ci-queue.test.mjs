@@ -491,15 +491,20 @@ await test("concurrent CLI processes are admitted atomically and a busy host ret
   const env = {
     ...process.env,
     BB_CI_QUEUE_DIR: dir,
-    BB_CI_MAX_HEAVY_JOBS: "1",
   };
+  const host = capacity({ heavySlots: 1 });
+  const entry = `import {runQueueCli} from "./scripts/ci-queue.mjs"; await runQueueCli({ capacity: ${JSON.stringify(host)} });`;
   const run = (args) =>
     new Promise((resolvePromise) => {
-      const child = spawn(process.execPath, ["scripts/ci-queue.mjs", ...args], {
-        cwd: process.cwd(),
-        env,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const child = spawn(
+        process.execPath,
+        ["--input-type=module", "-e", entry, ...args],
+        {
+          cwd: process.cwd(),
+          env,
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
       let stdout = "";
       let stderr = "";
       child.stdout.on("data", (chunk) => (stdout += chunk));
@@ -531,7 +536,7 @@ await test("concurrent CLI processes are admitted atomically and a busy host ret
     assert.equal(blocked.status, 1);
     assert.match(blocked.stderr, /Timed out|waiting|heavy slot/u);
     const holderResult = await holder;
-    assert.equal(holderResult.status, 0);
+    assert.equal(holderResult.status, 0, holderResult.stderr);
     const after = await run([
       "acquire",
       "--profile",
@@ -539,7 +544,7 @@ await test("concurrent CLI processes are admitted atomically and a busy host ret
       "--timeout",
       "500",
     ]);
-    assert.equal(after.status, 0);
+    assert.equal(after.status, 0, after.stderr);
     const token = after.stdout.trim();
     assert.match(token, /^[0-9a-f-]{36}$/u);
     const released = await run(["release", "--token", token]);

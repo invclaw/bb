@@ -14,7 +14,7 @@ import {
   queueProfile,
 } from "./local-ci.mjs";
 import { dedupeTestShards, selectCiChecks } from "./lib/ci-checks.mjs";
-import { QueueStore } from "./ci-queue.mjs";
+import { QueueStore, detectQueueCapacity } from "./ci-queue.mjs";
 
 function cli(args, env = {}) {
   return new Promise((resolvePromise) => {
@@ -320,7 +320,18 @@ await test(
   },
   async () => {
     const queueDir = mkdtempSync(join(tmpdir(), "bb-ci-no-resume-"));
-    const store = new QueueStore({ dir: queueDir });
+    const host = {
+      effectiveCpus: 4,
+      totalBytes: 8 * 1024 ** 3,
+      availableBytes: 6 * 1024 ** 3,
+    };
+    const store = new QueueStore({
+      dir: queueDir,
+      capacity: detectQueueCapacity({
+        detect: () => host,
+        dockerInfo: () => host,
+      }),
+    });
     const held = store.acquire({
       profile: "heavy",
       exclusive: true,

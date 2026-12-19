@@ -840,7 +840,7 @@ function positiveInteger(value, name, fallback) {
   return Number(value);
 }
 
-async function main() {
+export async function runQueueCli({ capacity } = {}) {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
@@ -858,6 +858,7 @@ async function main() {
   });
   const store = new QueueStore({
     dir: values.dir ?? defaultQueueDir(),
+    capacity,
   });
   const command = positionals[0];
   if (command === "status") {
@@ -954,7 +955,7 @@ if (
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
   try {
-    await main();
+    await runQueueCli();
   } catch (error) {
     process.stderr.write(
       `ci-queue error: ${error instanceof Error ? error.message : String(error)}\n`,
