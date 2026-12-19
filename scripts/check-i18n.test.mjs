@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { runI18nCheck } from "./check-i18n.mjs";
+import { runI18nCheck, scanRepository } from "./check-i18n.mjs";
 
 function createFixture(files) {
   const dir = mkdtempSync(join(tmpdir(), "bb-check-i18n-"));
@@ -16,7 +16,7 @@ function createFixture(files) {
 }
 
 const VALID_BASELINE = JSON.stringify({
-  version: 1,
+  version: 2,
   total: 0,
   files: {},
 });
@@ -194,10 +194,12 @@ await test("fails on missing dictionary keys, extra keys, empty values, and plac
 await test("per-file ratchet rejects removing a literal from file A while adding a new one to file B", () => {
   const dir = createFixture({
     "scripts/i18n-baseline.json": JSON.stringify({
-      version: 1,
+      version: 2,
       total: 1,
       files: {
-        "apps/app/src/components/OldFile.tsx": 1,
+        "apps/app/src/components/OldFile.tsx": [
+          "[jsx-text] Untranslated button",
+        ],
       },
     }),
     "apps/app/src/components/OldFile.tsx": `export function OldFile() { return <div />; }`,
@@ -208,7 +210,7 @@ await test("per-file ratchet rejects removing a literal from file A while adding
     assert.equal(result.ok, false);
     assert.match(
       result.failures.join("\n"),
-      /New hardcoded user-visible literal\(s\) in apps\/app\/src\/components\/NewFile\.tsx: 1 > baseline 0/,
+      /NewFile\.tsx.*New \[jsx-text\] Untranslated button/,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -371,9 +373,142 @@ await test("passes on valid complete core.json, dynamic route namespaces, and va
   try {
     const result = runI18nCheck({ rootDir: dir });
     assert.equal(result.ok, true, result.failures.join("\n"));
+    assert.deepEqual(result.failures, []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+await test("dynamic route discovery validates settings, onboarding, and a third namespace across complete and partial locales with exact diagnostics", (t) => {
+  const dir = "apps/app/src/lib/i18n";
+  const files = {
+    "scripts/i18n-baseline.json": VALID_BASELINE,
+    "packages/domain/src/locale.ts": REGISTRY_WITH_COMPLETE_AND_PARTIAL,
+  };
+  for (const ns of ["settings", "onboarding", "third"]) {
+    const upper = ns.toUpperCase();
+    files[`${dir}/${ns}-messages.ts`] = `
+      export const EN_${upper}_MESSAGES = {
+        hello: "Hello {name}",
+        bye: "Goodbye",
+      } as const;
+      export const messages = createI18nNamespace(
+        "${ns}",
+        EN_${upper}_MESSAGES,
+        {
+          "zh-CN": () => import("./locales/zh-CN/${ns}"),
+          "zh-TW": () => import("./locales/zh-TW/${ns}"),
+          ja: () => import("./locales/ja/${ns}"),
+        },
+      );
+    `;
+    for (const tag of ["zh-CN", "zh-TW"]) {
+      files[`${dir}/locales/${tag}/${ns}.ts`] =
+        `export default { hello: "你好 {name}", bye: "再见" };`;
+    }
+    files[`${dir}/locales/ja/${ns}.ts`] =
+      `export default { hello: "こんにちは {name}" };`;
+  }
+
+  const rootDir = createFixture(files);
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+
+  assert.deepEqual(
+    scanRepository(rootDir).errors,
+    [],
+    "Route-only fixture must pass with zero spurious missing core.json errors",
+  );
+
+  const cases = [
+    {
+      label: "settings / zh-CN deleted key",
+      ns: "settings",
+      tag: "zh-CN",
+      body: { hello: "你好 {name}" },
+      expectedErrors: ['core:settings: locale "zh-CN" is missing key "bye"'],
+    },
+    {
+      label: "third / zh-TW deleted key",
+      ns: "third",
+      tag: "zh-TW",
+      body: { hello: "你好 {name}" },
+      expectedErrors: ['core:third: locale "zh-TW" is missing key "bye"'],
+    },
+    {
+      label: "third / ja partial translation",
+      ns: "third",
+      tag: "ja",
+      body: { hello: "こんにちは {name}" },
+      expectedErrors: [],
+    },
+    {
+      label: "third / ja unknown key",
+      ns: "third",
+      tag: "ja",
+      body: { oops: "誤り" },
+      expectedErrors: [
+        'core:third: locale "ja" has extra key "oops" not present in "en"',
+      ],
+    },
+    {
+      label: "third / ja whitespace-only value",
+      ns: "third",
+      tag: "ja",
+      body: { hello: " " },
+      expectedErrors: [
+        'core:third: locale "ja" has empty string for key "hello"',
+      ],
+    },
+    {
+      label: "third / ja placeholder mismatch",
+      ns: "third",
+      tag: "ja",
+      body: { hello: "こんにちは {user}" },
+      expectedErrors: [
+        'core:third: placeholder mismatch for "hello" in "ja" (en: [name], ja: [user])',
+      ],
+    },
+    {
+      label: "onboarding / ja placeholder mismatch",
+      ns: "onboarding",
+      tag: "ja",
+      body: { hello: "こんにちは {user}" },
+      expectedErrors: [
+        'core:onboarding: placeholder mismatch for "hello" in "ja" (en: [name], ja: [user])',
+      ],
+    },
+  ];
+
+  for (const testCase of cases) {
+    const relFile = `${dir}/locales/${testCase.tag}/${testCase.ns}.ts`;
+    const fullFile = join(rootDir, relFile);
+    const original = files[relFile];
+    writeFileSync(fullFile, `export default ${JSON.stringify(testCase.body)};`);
+    try {
+      const { errors } = scanRepository(rootDir);
+      assert.deepEqual(
+        errors,
+        testCase.expectedErrors,
+        `Unexpected diagnostics for ${testCase.label}`,
+      );
+    } finally {
+      writeFileSync(fullFile, original);
+    }
+  }
+});
+
+await test("requires complete locale core.json whenever createAppI18n namespaces exist", (t) => {
+  const {
+    "apps/app/src/lib/i18n/locales/zh-TW/core.json": _omitted,
+    ...fixtureWithoutZhTwCore
+  } = BASE_DYNAMIC_FIXTURE;
+  const rootDir = createFixture(fixtureWithoutZhTwCore);
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+
+  const { errors } = scanRepository(rootDir);
+  assert.deepEqual(errors, [
+    "Core bundle: missing apps/app/src/lib/i18n/locales/zh-TW/core.json",
+  ]);
 });
 
 await test("rejects missing keys on complete locales in core.json and extra namespace parity drift", () => {
@@ -389,9 +524,10 @@ await test("rejects missing keys on complete locales in core.json and extra name
   try {
     const result = runI18nCheck({ rootDir: dir });
     assert.equal(result.ok, false);
-    const combined = result.failures.join("\n");
-    assert.match(combined, /demo-card.*zh-TW.*missing key "cancel"/);
-    assert.match(combined, /palette-groups.*zh-TW.*missing key "Threads"/);
+    assert.deepEqual(result.failures, [
+      'apps/app/src/lib/i18n/locales/zh-TW/core.json [demo-card]: locale "zh-TW" is missing key "cancel"',
+      'apps/app/src/lib/i18n/locales/zh-TW/core.json [palette-groups]: locale "zh-TW" is missing key "Threads" present in "zh-CN"',
+    ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -432,6 +568,7 @@ await test("rejects duplicate JSON keys, unknown namespaces, unknown keys, empty
   try {
     const result = runI18nCheck({ rootDir: dir });
     assert.equal(result.ok, false);
+    assert.equal(result.failures.length, 7);
     const combined = result.failures.join("\n");
     assert.match(combined, /duplicate JSON key "demo-card\.title"/);
     assert.match(combined, /duplicate JSON key "demo-card"/);
@@ -445,7 +582,7 @@ await test("rejects duplicate JSON keys, unknown namespaces, unknown keys, empty
   }
 });
 
-await test("rejects invalid partial 4th locale entries in core.json and route packs (placeholder mismatch, unknown key, empty string, unknown namespace)", () => {
+await test("rejects invalid partial 4th locale entries in core.json and route packs with exact diagnostics", () => {
   const dir = createFixture({
     ...BASE_DYNAMIC_FIXTURE,
     "apps/app/src/lib/i18n/locales/ja/core.json": JSON.stringify({
@@ -470,15 +607,16 @@ await test("rejects invalid partial 4th locale entries in core.json and route pa
   try {
     const result = runI18nCheck({ rootDir: dir });
     assert.equal(result.ok, false);
-    const combined = result.failures.join("\n");
-    assert.match(combined, /placeholder mismatch for "title" in "ja"/);
-    assert.match(combined, /empty string for key "cancel"/);
-    assert.match(combined, /extra key "ghostKey"/);
-    assert.match(combined, /placeholder mismatch for "label" in "ja"/);
-    assert.match(combined, /extra key "unknownSharedKey"/);
-    assert.match(combined, /unknown namespace "not-a-real-ns"/);
-    assert.match(combined, /placeholder mismatch for "count" in "ja"/);
-    assert.match(combined, /extra key "unknownRouteKey"/);
+    assert.deepEqual(result.failures, [
+      'core:demo-route: placeholder mismatch for "count" in "ja" (en: [count], ja: [wrongCount])',
+      'core:demo-route: locale "ja" has extra key "unknownRouteKey" not present in "en"',
+      'apps/app/src/lib/i18n/locales/ja/core.json [demo-card]: placeholder mismatch for "title" in "ja" (en: [name], ja: [wrong])',
+      'apps/app/src/lib/i18n/locales/ja/core.json [demo-card]: locale "ja" has empty string for key "cancel"',
+      'apps/app/src/lib/i18n/locales/ja/core.json [demo-card]: locale "ja" has extra key "ghostKey" not present in "en"',
+      'apps/app/src/lib/i18n/locales/ja/core.json [shared-ui-demo-badge]: placeholder mismatch for "label" in "ja" (en: [count], ja: [other])',
+      'apps/app/src/lib/i18n/locales/ja/core.json [shared-ui-demo-badge]: locale "ja" has extra key "unknownSharedKey" not present in "en"',
+      'apps/app/src/lib/i18n/locales/ja/core.json: unknown namespace "not-a-real-ns"',
+    ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -511,6 +649,7 @@ await test("validates plugin L3 src/locales/*.json catalogs against EN_*_MESSAGE
   try {
     const validResult = runI18nCheck({ rootDir: validDir });
     assert.equal(validResult.ok, true, validResult.failures.join("\n"));
+    assert.deepEqual(validResult.failures, []);
   } finally {
     rmSync(validDir, { recursive: true, force: true });
   }
@@ -536,6 +675,7 @@ await test("validates plugin L3 src/locales/*.json catalogs against EN_*_MESSAGE
   try {
     const invalidResult = runI18nCheck({ rootDir: invalidDir });
     assert.equal(invalidResult.ok, false);
+    assert.equal(invalidResult.failures.length, 7);
     const combined = invalidResult.failures.join("\n");
     assert.match(combined, /duplicate JSON key "send"/);
     assert.match(combined, /zh-CN.*missing key "prefix"/);
@@ -601,4 +741,125 @@ await test("rejects cross-kind namespace collisions across createAppI18n, route 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+await test("detects exactly the ten UI strings in the source coverage matrix", (t) => {
+  const rootDir = createFixture({
+    "scripts/i18n-baseline.json": VALID_BASELINE,
+    "apps/app/src/Case.tsx": `export const a=<div>
+<button>Save current changes</button>
+<input placeholder="Search all messages"/>
+<Custom title="Select this folder"/>
+<span>{t("already.translated")}</span>
+</div>;
+toast.success("Copied to clipboard");
+console.warn("Background task stopped");
+const selector = "[data-check='active']";`,
+    "packages/shared-ui/src/Case.tsx":
+      "export const x=<button>Remove this item</button>;",
+    "plugins/fresh/app.tsx":
+      "export const x=<button>Create new profile</button>;",
+    "plugins/known/app.tsx":
+      "export const x=<button>Export project data</button>;",
+    "plugins/known/locales/zh-CN.json": "{}",
+    "apps/app/src/notice.ts": `appToast.error("Upload failed", {
+ description:"Choose another file"});
+console.error("Connection reset by peer");
+logger.info("Starting background worker");
+const route="/api/v1/jobs";
+throw new Error("Internal invariant violated");
+toast.success(\`Saved \${name} successfully\`);`,
+  });
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  const { result, ok } = runI18nCheck({ rootDir });
+  assert.equal(ok, false);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(
+    result.literalOccurrences.map((hit) => hit.text).sort(),
+    [
+      "Save current changes",
+      "Search all messages",
+      "Select this folder",
+      "Copied to clipboard",
+      "Remove this item",
+      "Create new profile",
+      "Export project data",
+      "Upload failed",
+      "Choose another file",
+      "Saved {} successfully",
+    ].sort(),
+  );
+});
+
+await test("covers carousel roles, application URL fallback, dialog and conditional copy", (t) => {
+  const rootDir = createFixture({
+    "scripts/i18n-baseline.json": VALID_BASELINE,
+    "packages/shared-ui/src/carousel.tsx": `const x=<div aria-roledescription="carousel"><div aria-roledescription="slide"/></div>`,
+    "apps/app/src/application-url.ts": `appToast.error(ok ? t("key") : "Couldn't open application link", {
+ description: error instanceof Error ? error.message : "Check that the destination app is installed."
+ });
+ toast(\`\${entry.hostName}: \${entry.errorMessage}\`);
+ toast(t("done"),{description: failed && \`Retry \${name}\`});
+ window.confirm("Delete this item?");`,
+    "plugins/fresh/Dialog.tsx": `const x=<Dialog title={busy ? "Please wait" : t("title")}>{ok && "Done"}</Dialog>`,
+  });
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  assert.deepEqual(
+    runI18nCheck({ rootDir })
+      .result.literalOccurrences.map((h) => h.text)
+      .sort(),
+    [
+      "carousel",
+      "slide",
+      "Couldn't open application link",
+      "Check that the destination app is installed.",
+      "Retry {}",
+      "Delete this item?",
+      "Please wait",
+      "Done",
+    ].sort(),
+  );
+});
+
+await test("only line moves and reductions preserve the literal multiset", (t) => {
+  const file = "apps/app/src/edit.tsx";
+  const prefix = "Long text ".repeat(10);
+  const button = (suffix) => `<button>${prefix}${suffix}</button>`;
+  const rootDir = createFixture({
+    "scripts/placeholder": "",
+    [file]: `<>${button("one")}${button("two")}</>`,
+  });
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  const check = (write = false) => runI18nCheck({ rootDir, write }).ok;
+  assert.equal(runI18nCheck({ rootDir, write: true, init: true }).ok, true);
+  const edit = (contents) => writeFileSync(join(rootDir, file), contents);
+  edit(`\n<>\n${button("two")}\n${button("one")}</>`);
+  assert.equal(check(), true);
+  for (const suffix of ["three", "one"]) {
+    edit(`<>${button("one")}${button(suffix)}</>`);
+    assert.equal(check(), false);
+    assert.equal(check(true), false);
+  }
+  edit(button("one"));
+  assert.equal(check(), false);
+  assert.equal(check(true), true);
+  assert.equal(check(), true);
+});
+
+await test("shared and plugin locale branches use the same ratchet as App copy", (t) => {
+  const rootDir = createFixture({
+    "scripts/i18n-baseline.json": VALID_BASELINE,
+    "packages/shared-ui/src/sign-in-panel.tsx":
+      'const label = locale === "zh-TW" || locale === "zh-CN" ? "完成" : "Complete";',
+    "plugins/fresh/branch.ts": `switch(state.language){case "pt-BR": break;}
+ if ("en" === currentLocale || lang.startsWith("ja")) show();`,
+  });
+  t.after(() => rmSync(rootDir, { recursive: true, force: true }));
+  const outcome = runI18nCheck({ rootDir, write: true, init: true });
+  assert.equal(outcome.ok, false);
+  assert.equal(
+    outcome.failures.filter((msg) => msg.includes("hardcoded locale branch"))
+      .length,
+    5,
+  );
 });

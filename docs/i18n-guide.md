@@ -181,9 +181,16 @@ node scripts/verify-new-locale-registration.mjs
 
 1. **Dynamic locale & dictionary discovery**: Reads `SUPPORTED_LOCALES` (including `completeness: "complete" | "partial"`) directly from `packages/domain/src/locale.ts`, discovers Core route namespaces (`apps/app/src/lib/i18n/*-messages.ts`), validates `apps/app/src/lib/i18n/locales/<locale>/core.json` against all `createAppI18n`, `createSharedTranslator`, and extra Core (`palette-*`, `plugins-*`) namespaces, and validates both plugin L1/L2 `locales/*.json` sidecars and plugin L3 `src/locales/*.json` catalogs—with zero hardcoded locale lists.
 2. **Dictionary integrity & completeness rules**: Rejects invalid JSON, duplicate JSON keys, duplicate namespaces, unknown namespaces/keys, empty strings, and `{placeholder}` mismatches. Enforces 100% key completeness and cross-locale parity for `completeness: "complete"` locales (`zh-CN`, `zh-TW`), while allowing incremental partial coverage with English fallback for `partial` locales.
-3. **Zero business-layer hardcoded locale branching** (`locale === "zh-CN"`, `locale === "zh-TW"`, `locale !== "en"`, etc.).
-4. **Per-file hardcoded UI literal ratchet** (`scripts/i18n-baseline.json`): counts may only stay equal or decrease; introducing any new untranslated user-visible JSX text, visible attribute, or toast fails CI. When you clean up legacy literals, lock in the improvement with:
+3. **Locale branches**: Use dictionary lookup in business logic. The checker tracks literal comparisons, switch cases and `startsWith` on common locale identifiers (including `locale`, `language` and `lang`) outside the named locale infrastructure exceptions.
+4. **Hardcoded UI copy**: Production JS/TS and JSX/TSX under `apps/app/src`, `packages/shared-ui/src` and every directory under `plugins` are scanned, including plugins without sidecars. The checker looks at JSX text and visible attributes (including `aria-roledescription`), dialog content, browser prompts and direct `toast`/`appToast` messages and inline descriptions. It follows conditional results, logical fallbacks, concatenation and template fragments. It skips test and generated directories, technical tokens and variable-only templates. This syntax check cannot resolve aliases, indirect options, arbitrary wrappers or copy held in variables. Review those manually.
+
+### Reducing the baseline
+
+`scripts/i18n-baseline.json` stores one entry per occurrence, grouped by file. The key includes the diagnostic kind and full whitespace-normalized text, with `{}` for template substitutions. The initial inventory comes from `5e67fe7a9a` and includes historical locale branches. Line moves are free. Adding a duplicate, replacing a message or moving it to a different file fails even if the total stays flat.
+
+Use `node scripts/check-i18n.mjs --list` for locations. After translating old copy or removing branches, run the following and review the deletions. The write command rejects additions even with `--init`, which only initializes a missing baseline.
 
 ```bash
 node scripts/check-i18n.mjs --write
+pnpm run check:i18n
 ```
