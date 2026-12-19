@@ -1,5 +1,5 @@
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
-import { useDocumentLocale } from "../../lib/document-locale";
+import { createSharedTranslator } from "../../lib/document-locale";
 import { cn } from "../../lib/utils";
 import { Button } from "./button";
 import { ActivityMotion } from "./activity-motion";
@@ -270,6 +270,24 @@ export function CodeEntryForm({
   );
 }
 
+const signInPanelI18n = createSharedTranslator("shared-ui-sign-in-panel", {
+  en: {
+    pasteCodePlaceholder: "Paste the code here",
+    complete: "Complete",
+    copyCode: "Copy code",
+  },
+  "zh-CN": {
+    pasteCodePlaceholder: "在此粘贴授权码",
+    complete: "完成",
+    copyCode: "复制验证码",
+  },
+  "zh-TW": {
+    pasteCodePlaceholder: "在此貼上授權碼",
+    complete: "完成",
+    copyCode: "複製驗證碼",
+  },
+});
+
 export function PasteCodeForm({
   label,
   value,
@@ -281,21 +299,13 @@ export function PasteCodeForm({
   onChange: (value: string) => void;
   onSubmit: () => void;
 }) {
-  const locale = useDocumentLocale();
+  const { t } = signInPanelI18n.useTranslate();
   return (
     <CodeEntryForm
       label={label}
       value={value}
-      placeholder={
-        locale === "zh-TW"
-          ? "在此貼上授權碼"
-          : locale === "zh-CN"
-            ? "在此粘贴授权码"
-            : "Paste the code here"
-      }
-      submitLabel={
-        locale === "zh-TW" || locale === "zh-CN" ? "完成" : "Complete"
-      }
+      placeholder={t("pasteCodePlaceholder")}
+      submitLabel={t("complete")}
       canSubmit={value.trim().length > 0}
       pending={false}
       invalid={false}
@@ -332,7 +342,7 @@ export function SignInPanel({
   toggles?: ReactNode;
   expanded?: ReactNode;
 }) {
-  const locale = useDocumentLocale();
+  const { t } = signInPanelI18n.useTranslate();
   return (
     <InlinePanel
       hasBody={status !== undefined || variant.kind !== "waiting"}
@@ -344,13 +354,7 @@ export function SignInPanel({
         <CodeDisplay
           code={variant.code}
           label={variant.label}
-          copyLabel={
-            locale === "zh-TW"
-              ? "複製驗證碼"
-              : locale === "zh-CN"
-                ? "复制验证码"
-                : "Copy code"
-          }
+          copyLabel={t("copyCode")}
           onCopy={variant.onCopyCode}
         />
       ) : variant.kind === "paste" ? (

@@ -3,23 +3,26 @@ import { createSharedTranslator } from "../../lib/document-locale";
 import { ActivityMotion } from "./activity-motion";
 import { Icon } from "./icon";
 
-const threadUnarchiveI18n = createSharedTranslator({
-  en: {
-    ariaLabel: "Unarchive thread",
-    restoring: "Restoring…",
-    unarchive: "Unarchive",
+const threadUnarchiveI18n = createSharedTranslator(
+  "shared-ui-thread-unarchive-button",
+  {
+    en: {
+      ariaLabel: "Unarchive thread",
+      restoring: "Restoring…",
+      unarchive: "Unarchive",
+    },
+    "zh-CN": {
+      ariaLabel: "取消归档会话",
+      restoring: "正在恢复…",
+      unarchive: "取消归档",
+    },
+    "zh-TW": {
+      ariaLabel: "取消封存對話",
+      restoring: "正在復原…",
+      unarchive: "取消封存",
+    },
   },
-  "zh-CN": {
-    ariaLabel: "取消归档会话",
-    restoring: "正在恢复…",
-    unarchive: "取消归档",
-  },
-  "zh-TW": {
-    ariaLabel: "取消封存對話",
-    restoring: "正在復原…",
-    unarchive: "取消封存",
-  },
-});
+);
 
 export function ThreadUnarchiveButton({
   isPending,

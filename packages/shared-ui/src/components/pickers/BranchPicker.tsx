@@ -28,7 +28,7 @@ import { createSharedTranslator } from "../../lib/document-locale";
 import { searchPickerOptions } from "@bb/fuzzy-match";
 import { useResetPickerScroll } from "../ui/use-reset-picker-scroll";
 
-const branchPickerI18n = createSharedTranslator({
+const branchPickerI18n = createSharedTranslator("shared-ui-branch-picker", {
   en: {
     branchFromPrefix: "Branch from:",
     loadingBranchesTrigger: "Loading branches...",
