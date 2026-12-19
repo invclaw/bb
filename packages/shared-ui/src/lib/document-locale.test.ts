@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  createSharedTranslator,
   getDocumentLocale,
   isSharedUiLocale,
+  pickLocaleValue,
   registerSharedLocaleSource,
   resolveBrowserFallbackLocale,
   setDocumentLocale,
@@ -15,8 +19,10 @@ import {
   formatScheduleTimeZone,
   listSchedulePresets,
 } from "./schedule-time";
+import { SignInPanel } from "../components/ui/sign-in-panel";
 
 afterEach(() => {
+  cleanup();
   registerSharedLocaleSource(null);
   delete (globalThis as { __bbPluginRuntime?: unknown }).__bbPluginRuntime;
   delete document.documentElement.dataset.bbLocale;
@@ -47,11 +53,20 @@ describe("resolveBrowserFallbackLocale", () => {
 });
 
 describe("document locale validation and host isolation", () => {
-  it("validates dataset.bbLocale against supported locales and ignores malformed tags", () => {
+  it("validates dataset.bbLocale against BCP-47 tags and ignores malformed tags", () => {
     expect(isSharedUiLocale("en")).toBe(true);
     expect(isSharedUiLocale("zh-CN")).toBe(true);
     expect(isSharedUiLocale("zh-TW")).toBe(true);
+    expect(isSharedUiLocale("ja")).toBe(true);
+    expect(isSharedUiLocale("ja-JP")).toBe(true);
+    expect(isSharedUiLocale("zh-HK")).toBe(true);
+    expect(isSharedUiLocale("zh-Hans-HK")).toBe(true);
+    expect(isSharedUiLocale("zh-Hant-SG")).toBe(true);
     expect(isSharedUiLocale("zh_FR")).toBe(false);
+    expect(isSharedUiLocale("")).toBe(false);
+    expect(isSharedUiLocale("123")).toBe(false);
+    expect(isSharedUiLocale("en-")).toBe(false);
+    expect(isSharedUiLocale(null)).toBe(false);
 
     document.documentElement.lang = "zh-TW";
     document.documentElement.dataset.bbLocale = "zh_FR";
@@ -75,6 +90,10 @@ describe("document locale validation and host isolation", () => {
 
     setDocumentLocale("zh_FR" as SharedUiLocale);
     expect(document.documentElement.dataset.bbLocale).toBe("zh-CN");
+
+    setDocumentLocale("ja");
+    expect(document.documentElement.dataset.bbLocale).toBe("ja");
+    expect(getDocumentLocale()).toBe("ja");
   });
 
   it("localizes schedule presets and relative date confirmation in zh-CN and zh-TW", () => {
@@ -126,6 +145,299 @@ describe("document locale validation and host isolation", () => {
     listeners.forEach((listener) => listener());
     expect(notifications).toBe(1);
     expect(getDocumentLocale()).toBe("en");
+    current = "ja-JP";
+    listeners.forEach((listener) => listener());
+    expect(notifications).toBe(2);
+    expect(getDocumentLocale()).toBe("ja-JP");
     unsubscribe();
+  });
+});
+
+describe("BCP-47 fallback chains for pickLocaleValue and createSharedTranslator", () => {
+  it("resolves BCP-47 fallback chains in pickLocaleValue including explicit script subtags", () => {
+    const labels = {
+      en: "Cancel",
+      "zh-CN": "取消（简体）",
+      "zh-TW": "取消（繁體）",
+      ja: "キャンセル",
+    };
+
+    expect(pickLocaleValue("ja-JP", labels)).toBe("キャンセル");
+    expect(pickLocaleValue("ja", labels)).toBe("キャンセル");
+    expect(pickLocaleValue("zh-HK", labels)).toBe("取消（繁體）");
+    expect(pickLocaleValue("zh-MO", labels)).toBe("取消（繁體）");
+    expect(pickLocaleValue("zh-Hans-HK", labels)).toBe("取消（简体）");
+    expect(pickLocaleValue("zh-Hant-SG", labels)).toBe("取消（繁體）");
+    expect(pickLocaleValue("fr-FR", labels)).toBe("Cancel");
+    expect(pickLocaleValue("ja", { en: "Only English" })).toBe("Only English");
+    expect(pickLocaleValue("ja-JP", { en: 1, ja: 0 })).toBe(0);
+  });
+
+  it("supports 1-arg and 2-arg createSharedTranslator with partial catalogs and BCP-47 fallbacks", () => {
+    const legacyTranslator = createSharedTranslator({
+      en: {
+        greeting: "Hello {name}",
+        cancel: "Cancel",
+      },
+      "zh-CN": {
+        greeting: "你好 {name}",
+      },
+      "zh-TW": {
+        greeting: "哈囉 {name}",
+      },
+      ja: {
+        greeting: "こんにちは {name}",
+      },
+    });
+
+    expect(
+      legacyTranslator.translate("ja-JP", "greeting", { name: "BB" }),
+    ).toBe("こんにちは BB");
+    expect(legacyTranslator.translate("ja-JP", "cancel")).toBe("Cancel");
+    expect(
+      legacyTranslator.translate("zh-HK", "greeting", { name: "BB" }),
+    ).toBe("哈囉 BB");
+    expect(
+      legacyTranslator.translate("zh-Hans-HK", "greeting", { name: "BB" }),
+    ).toBe("你好 BB");
+    expect(
+      legacyTranslator.translate("zh-Hant-SG", "greeting", { name: "BB" }),
+    ).toBe("哈囉 BB");
+    expect(
+      legacyTranslator.translate("fr-FR", "greeting", { name: "BB" }),
+    ).toBe("Hello BB");
+
+    const namespacedTranslator = createSharedTranslator("shared-ui-demo", {
+      en: {
+        title: "Title",
+        subtitle: "Subtitle",
+      },
+      ja: {
+        title: "タイトル",
+      },
+    });
+
+    expect(namespacedTranslator.translate("ja-JP", "title")).toBe("タイトル");
+    expect(namespacedTranslator.translate("ja-JP", "subtitle")).toBe(
+      "Subtitle",
+    );
+    expect(namespacedTranslator.translate("de-DE", "title")).toBe("Title");
+  });
+});
+
+describe("host async resource bundles and mounted component re-renders", () => {
+  it("re-renders an already-mounted component when host translations arrive for the unchanged locale", () => {
+    const translator = createSharedTranslator("shared-ui-async-demo", {
+      en: {
+        greeting: "Hello {name}",
+        fallbackOnly: "English fallback",
+      },
+    });
+
+    const bundles = new Map<string, Record<string, string>>();
+    const resourceListeners = new Set<() => void>();
+    let resourceVersion = 0;
+
+    registerSharedLocaleSource({
+      getLocale: () => "ja",
+      subscribe: () => () => {},
+      translate: (ns, locale, key) => bundles.get(`${locale}:${ns}`)?.[key],
+      subscribeResources: (listener) => {
+        resourceListeners.add(listener);
+        return () => {
+          resourceListeners.delete(listener);
+        };
+      },
+      getResourceVersion: () => resourceVersion,
+    });
+
+    let parentRenders = 0;
+    function Child() {
+      const { locale, t } = translator.useTranslate();
+      return createElement(
+        "div",
+        { "data-testid": "async-copy", "data-locale": locale },
+        `${t("greeting", { name: "Ada" })} | ${t("fallbackOnly")}`,
+      );
+    }
+
+    function Parent() {
+      parentRenders += 1;
+      return createElement(Child);
+    }
+
+    render(createElement(Parent));
+    expect(screen.getByTestId("async-copy").textContent).toBe(
+      "Hello Ada | English fallback",
+    );
+    expect(screen.getByTestId("async-copy").getAttribute("data-locale")).toBe(
+      "ja",
+    );
+    expect(parentRenders).toBe(1);
+
+    act(() => {
+      bundles.set("ja:shared-ui-async-demo", {
+        greeting: "こんにちは {name}",
+      });
+      resourceVersion += 1;
+      resourceListeners.forEach((listener) => listener());
+    });
+
+    expect(screen.getByTestId("async-copy").textContent).toBe(
+      "こんにちは Ada | English fallback",
+    );
+    expect(parentRenders).toBe(1);
+  });
+
+  it("resolves host translations through BCP-47 fallback (ja-JP -> ja) and never calls host translate when ns is omitted", () => {
+    const hostTranslate = vi.fn(
+      (ns: string, locale: string, key: string): string | undefined => {
+        if (ns === "shared-ui-regional" && locale === "ja" && key === "label") {
+          return "ラベル";
+        }
+        return undefined;
+      },
+    );
+
+    registerSharedLocaleSource({
+      getLocale: () => "ja-JP",
+      subscribe: () => () => {},
+      translate: hostTranslate,
+    });
+
+    const namespaced = createSharedTranslator("shared-ui-regional", {
+      en: { label: "Label" },
+    });
+    expect(namespaced.translate("ja-JP", "label")).toBe("ラベル");
+
+    hostTranslate.mockClear();
+    const unnamespaced = createSharedTranslator({
+      en: { label: "Label" },
+    });
+    expect(unnamespaced.translate("ja-JP", "label")).toBe("Label");
+    expect(hostTranslate).not.toHaveBeenCalled();
+  });
+
+  it("cleans up previous resource subscriptions when switching locale sources", () => {
+    const translator = createSharedTranslator("shared-ui-switch-source", {
+      en: { label: "Initial" },
+    });
+
+    const unsubscribeFirst = vi.fn();
+    registerSharedLocaleSource({
+      getLocale: () => "ja",
+      subscribe: () => () => {},
+      translate: () => undefined,
+      subscribeResources: () => unsubscribeFirst,
+      getResourceVersion: () => 0,
+    });
+
+    function View() {
+      const { t } = translator.useTranslate();
+      return createElement("span", { "data-testid": "label" }, t("label"));
+    }
+
+    render(createElement(View));
+    expect(screen.getByTestId("label").textContent).toBe("Initial");
+
+    const secondListeners = new Set<() => void>();
+    let version = 1;
+    let jaLabel: string | undefined = "第一";
+
+    act(() => {
+      registerSharedLocaleSource({
+        getLocale: () => "ja",
+        subscribe: () => () => {},
+        translate: (ns, locale, key) =>
+          ns === "shared-ui-switch-source" && locale === "ja" && key === "label"
+            ? jaLabel
+            : undefined,
+        subscribeResources: (listener) => {
+          secondListeners.add(listener);
+          return () => {
+            secondListeners.delete(listener);
+          };
+        },
+        getResourceVersion: () => version,
+      });
+    });
+
+    expect(unsubscribeFirst).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("label").textContent).toBe("第一");
+
+    act(() => {
+      jaLabel = "第二";
+      version += 1;
+      secondListeners.forEach((listener) => listener());
+    });
+
+    expect(screen.getByTestId("label").textContent).toBe("第二");
+  });
+
+  it("localizes SignInPanel via BCP-47 fallback and re-renders when host translations arrive for shared-ui-sign-in-panel", () => {
+    setDocumentLocale("zh-HK");
+    const { rerender } = render(
+      createElement(SignInPanel, {
+        variant: {
+          kind: "code",
+          code: "ABCD-1234",
+          label: "Verification code",
+          onCopyCode: () => {},
+        },
+      }),
+    );
+    expect(screen.getByRole("button", { name: "複製驗證碼" })).toBeTruthy();
+
+    act(() => {
+      setDocumentLocale("zh-Hans-HK");
+    });
+    expect(screen.getByRole("button", { name: "复制验证码" })).toBeTruthy();
+
+    const bundles = new Map<string, Record<string, string>>();
+    const resourceListeners = new Set<() => void>();
+    let resourceVersion = 0;
+
+    act(() => {
+      registerSharedLocaleSource({
+        getLocale: () => "ja",
+        subscribe: () => () => {},
+        translate: (ns, locale, key) => bundles.get(`${locale}:${ns}`)?.[key],
+        subscribeResources: (listener) => {
+          resourceListeners.add(listener);
+          return () => {
+            resourceListeners.delete(listener);
+          };
+        },
+        getResourceVersion: () => resourceVersion,
+      });
+    });
+
+    rerender(
+      createElement(SignInPanel, {
+        variant: {
+          kind: "paste",
+          label: "Authorization code",
+          value: "tok_123",
+          onChange: () => {},
+          onSubmit: () => {},
+        },
+      }),
+    );
+
+    expect(screen.getByPlaceholderText("Paste the code here")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Complete" })).toBeTruthy();
+
+    act(() => {
+      bundles.set("ja:shared-ui-sign-in-panel", {
+        pasteCodePlaceholder: "ここにコードを貼り付け",
+        complete: "完了",
+        copyCode: "コードをコピー",
+      });
+      resourceVersion += 1;
+      resourceListeners.forEach((listener) => listener());
+    });
+
+    expect(screen.getByPlaceholderText("ここにコードを貼り付け")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "完了" })).toBeTruthy();
   });
 });

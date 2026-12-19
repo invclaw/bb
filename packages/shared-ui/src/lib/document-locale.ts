@@ -1,25 +1,16 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { resolveSystemLocale } from "@bb/domain/locale";
+import { buildPluginLocaleLookupChain } from "@bb/domain/plugin-i18n";
 
 export const SHARED_UI_LOCALES = ["en", "zh-CN", "zh-TW"] as const;
 
-export type SharedUiLocale = (typeof SHARED_UI_LOCALES)[number];
+export type SharedUiLocale = string;
 
-export const DEFAULT_SHARED_LOCALE: SharedUiLocale = "en";
+export const DEFAULT_SHARED_LOCALE = "en" as const;
 export const DOCUMENT_LOCALE_EVENT = "bb:locale-change";
 
+const BCP47_LOCALE_TAG_PATTERN = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/u;
 const TRADITIONAL_CHINESE_SUBTAGS = new Set(["tw", "hk", "mo", "hant"]);
-
-export function isSharedUiLocale(value: unknown): value is SharedUiLocale {
-  return value === "en" || value === "zh-CN" || value === "zh-TW";
-}
-
-function browserLanguageTags(): readonly string[] {
-  if (typeof navigator === "undefined") return [];
-  if (Array.isArray(navigator.languages) && navigator.languages.length > 0) {
-    return navigator.languages;
-  }
-  return typeof navigator.language === "string" ? [navigator.language] : [];
-}
 
 function extractBcp47CoreSubtags(parts: readonly string[]): readonly string[] {
   const core: string[] = [];
@@ -31,33 +22,78 @@ function extractBcp47CoreSubtags(parts: readonly string[]): readonly string[] {
   return core;
 }
 
+function normalizeLookupKey(raw: string): string {
+  return raw.trim().replaceAll("_", "-").toLowerCase();
+}
+
+function canonicalizeBcp47Tag(normalizedTag: string): string {
+  const parts = normalizedTag.split("-").filter(Boolean);
+  return parts
+    .map((part, index) => {
+      if (index === 0) return part.toLowerCase();
+      if (part.length === 4 && /^[a-z]+$/u.test(part)) {
+        return part[0]!.toUpperCase() + part.slice(1).toLowerCase();
+      }
+      if (part.length === 2 && /^[a-z]+$/u.test(part)) {
+        return part.toUpperCase();
+      }
+      return part.toLowerCase();
+    })
+    .join("-");
+}
+
+function buildLocaleLookupChain(rawLocale: string): readonly string[] {
+  const normalized = normalizeLookupKey(rawLocale);
+  if (!normalized || normalized === DEFAULT_SHARED_LOCALE) {
+    return [DEFAULT_SHARED_LOCALE];
+  }
+  const parts = normalized.split("-").filter(Boolean);
+  if (parts[0] === "zh") {
+    const coreSubtags = extractBcp47CoreSubtags(parts);
+    const canonicalChinese = coreSubtags.includes("hans")
+      ? "zh-cn"
+      : coreSubtags.some((part) => TRADITIONAL_CHINESE_SUBTAGS.has(part))
+        ? "zh-tw"
+        : "zh-cn";
+    const chain = [normalized];
+    for (const candidate of buildPluginLocaleLookupChain(canonicalChinese)) {
+      if (!chain.includes(candidate)) {
+        chain.push(candidate);
+      }
+    }
+    return chain;
+  }
+  return buildPluginLocaleLookupChain(normalized);
+}
+
+export function isSharedUiLocale(value: unknown): value is SharedUiLocale {
+  return typeof value === "string" && BCP47_LOCALE_TAG_PATTERN.test(value);
+}
+
+function browserLanguageTags(): readonly string[] {
+  if (typeof navigator === "undefined") return [];
+  if (Array.isArray(navigator.languages) && navigator.languages.length > 0) {
+    return navigator.languages;
+  }
+  return typeof navigator.language === "string" ? [navigator.language] : [];
+}
+
 export function resolveBrowserFallbackLocale(
   languages: readonly string[],
 ): SharedUiLocale {
-  for (const raw of languages) {
-    const normalized = raw.trim().toLowerCase();
-    if (!normalized) continue;
-    const parts = normalized.split(/[-_]/u);
-    const primary = parts[0];
-    if (primary === "zh") {
-      const subtags = extractBcp47CoreSubtags(parts);
-      if (subtags.includes("hans")) {
-        return "zh-CN";
-      }
-      return subtags.some((part) => TRADITIONAL_CHINESE_SUBTAGS.has(part))
-        ? "zh-TW"
-        : "zh-CN";
-    }
-    if (primary === "en") {
-      return "en";
-    }
-  }
-  return DEFAULT_SHARED_LOCALE;
+  return resolveSystemLocale(languages);
 }
 
 export interface SharedLocaleSource {
   readonly getLocale: () => string;
   readonly subscribe: (listener: () => void) => () => void;
+  readonly translate?: (
+    ns: string,
+    locale: string,
+    key: string,
+  ) => string | undefined;
+  readonly subscribeResources?: (listener: () => void) => () => void;
+  readonly getResourceVersion?: () => number;
 }
 
 interface PluginRuntimeLocaleBridge {
@@ -66,12 +102,72 @@ interface PluginRuntimeLocaleBridge {
 
 let registeredLocaleSource: SharedLocaleSource | null = null;
 const sourceRegistrationListeners = new Set<() => void>();
+let sourceRegistrationEpoch = 0;
+let resourceUpdateTick = 0;
+const resourceListeners = new Set<() => void>();
+let unsubscribeSourceResources: (() => void) | null = null;
+
+function notifyResourceListeners(): void {
+  resourceUpdateTick += 1;
+  resourceListeners.forEach((listener) => listener());
+}
+
+function syncSourceResourceSubscription(): void {
+  unsubscribeSourceResources?.();
+  unsubscribeSourceResources = null;
+  if (
+    resourceListeners.size > 0 &&
+    registeredLocaleSource?.subscribeResources !== undefined
+  ) {
+    unsubscribeSourceResources = registeredLocaleSource.subscribeResources(
+      notifyResourceListeners,
+    );
+  }
+}
+
+function subscribeSharedLocaleResources(listener: () => void): () => void {
+  const wasEmpty = resourceListeners.size === 0;
+  resourceListeners.add(listener);
+  if (wasEmpty) {
+    syncSourceResourceSubscription();
+  }
+  return () => {
+    resourceListeners.delete(listener);
+    if (resourceListeners.size === 0) {
+      syncSourceResourceSubscription();
+    }
+  };
+}
+
+function getSharedLocaleResourceSnapshot(): string {
+  const hostVersion = registeredLocaleSource?.getResourceVersion?.() ?? 0;
+  return `${sourceRegistrationEpoch}:${resourceUpdateTick}:${hostVersion}`;
+}
+
+function noopSubscribe(): () => void {
+  return () => {};
+}
+
+function defaultResourceSnapshot(): string {
+  return "0:0:0";
+}
+
+function useSharedLocaleResourceVersion(enabled: boolean): string {
+  return useSyncExternalStore(
+    enabled ? subscribeSharedLocaleResources : noopSubscribe,
+    enabled ? getSharedLocaleResourceSnapshot : defaultResourceSnapshot,
+    defaultResourceSnapshot,
+  );
+}
 
 export function registerSharedLocaleSource(
   source: SharedLocaleSource | null,
 ): void {
   registeredLocaleSource = source;
+  sourceRegistrationEpoch += 1;
+  syncSourceResourceSubscription();
   sourceRegistrationListeners.forEach((listener) => listener());
+  resourceListeners.forEach((listener) => listener());
 }
 
 function normalizeSharedUiLocale(
@@ -172,9 +268,29 @@ export function useDocumentLocale(): SharedUiLocale {
 
 export function pickLocaleValue<T>(
   locale: SharedUiLocale,
-  values: Readonly<Record<SharedUiLocale, T>>,
+  values: {
+    readonly en: T;
+    readonly [locale: string]: T | undefined;
+  },
 ): T {
-  return values[locale] ?? values[DEFAULT_SHARED_LOCALE];
+  if (Object.hasOwn(values, locale)) {
+    const direct = values[locale];
+    if (direct !== undefined) {
+      return direct;
+    }
+  }
+  const normalizedMap = new Map<string, T>();
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined) {
+      normalizedMap.set(normalizeLookupKey(key), value);
+    }
+  }
+  for (const candidate of buildLocaleLookupChain(locale)) {
+    if (normalizedMap.has(candidate)) {
+      return normalizedMap.get(candidate) as T;
+    }
+  }
+  return values[DEFAULT_SHARED_LOCALE];
 }
 
 function interpolateTemplate(
@@ -192,13 +308,13 @@ function interpolateTemplate(
 export type SharedLocaleCatalog<Messages extends Record<string, string>> = {
   readonly en: Messages;
 } & {
-  readonly [L in Exclude<SharedUiLocale, typeof DEFAULT_SHARED_LOCALE>]: Record<
-    keyof Messages,
-    string
-  >;
+  readonly [locale: string]:
+    | Partial<Record<keyof Messages, string>>
+    | undefined;
 };
 
 export interface SharedTranslator<Messages extends Record<string, string>> {
+  readonly namespace?: string;
   readonly catalog: SharedLocaleCatalog<Record<keyof Messages, string>>;
   translate(
     locale: SharedUiLocale,
@@ -217,33 +333,88 @@ export interface SharedTranslator<Messages extends Record<string, string>> {
 export function createSharedTranslator<
   const Messages extends Record<string, string>,
 >(
+  ns: string,
   catalog: SharedLocaleCatalog<Messages>,
+): SharedTranslator<Record<keyof Messages, string>>;
+export function createSharedTranslator<
+  const Messages extends Record<string, string>,
+>(
+  catalog: SharedLocaleCatalog<Messages>,
+): SharedTranslator<Record<keyof Messages, string>>;
+export function createSharedTranslator<
+  const Messages extends Record<string, string>,
+>(
+  nsOrCatalog: string | SharedLocaleCatalog<Messages>,
+  maybeCatalog?: SharedLocaleCatalog<Messages>,
 ): SharedTranslator<Record<keyof Messages, string>> {
   type Normalized = Record<keyof Messages, string>;
   type Key = keyof Normalized & string;
-  const normalizedCatalog = catalog as SharedLocaleCatalog<Normalized>;
+  const namespace =
+    typeof nsOrCatalog === "string"
+      ? nsOrCatalog.trim() || undefined
+      : undefined;
+  const normalizedCatalog = (
+    typeof nsOrCatalog === "string" ? maybeCatalog : nsOrCatalog
+  ) as SharedLocaleCatalog<Normalized>;
+
+  const catalogMap = new Map<string, Partial<Record<Key, string>>>();
+  for (const [localeKey, messages] of Object.entries(normalizedCatalog)) {
+    if (messages !== undefined) {
+      catalogMap.set(normalizeLookupKey(localeKey), messages);
+    }
+  }
 
   function translate(
     locale: SharedUiLocale,
     key: Key,
     params?: Readonly<Record<string, string | number>>,
   ): string {
-    const pack = normalizedCatalog[locale] ?? normalizedCatalog.en;
-    const template = pack[key] ?? normalizedCatalog.en[key] ?? key;
-    return interpolateTemplate(template, params);
+    const hostTranslate =
+      namespace !== undefined ? registeredLocaleSource?.translate : undefined;
+    for (const candidate of buildLocaleLookupChain(locale)) {
+      if (hostTranslate !== undefined && namespace !== undefined) {
+        const hostValue = hostTranslate(
+          namespace,
+          canonicalizeBcp47Tag(candidate),
+          key,
+        );
+        if (typeof hostValue === "string" && hostValue.length > 0) {
+          return interpolateTemplate(hostValue, params);
+        }
+      }
+      const value = catalogMap.get(candidate)?.[key];
+      if (typeof value === "string" && value.length > 0) {
+        return interpolateTemplate(value, params);
+      }
+    }
+    const fallback = normalizedCatalog.en[key] ?? key;
+    return interpolateTemplate(fallback, params);
+  }
+
+  function translateForVersion(
+    locale: SharedUiLocale,
+    key: Key,
+    params: Readonly<Record<string, string | number>> | undefined,
+    _resourceVersion: string,
+  ): string {
+    return translate(locale, key, params);
   }
 
   function useTranslate() {
     const locale = useDocumentLocale();
+    const resourceVersion = useSharedLocaleResourceVersion(
+      namespace !== undefined,
+    );
     const t = useCallback(
       (key: Key, params?: Readonly<Record<string, string | number>>) =>
-        translate(locale, key, params),
-      [locale],
+        translateForVersion(locale, key, params, resourceVersion),
+      [locale, resourceVersion],
     );
     return { locale, t };
   }
 
   return {
+    ...(namespace !== undefined ? { namespace } : {}),
     catalog: normalizedCatalog,
     translate,
     useTranslate,

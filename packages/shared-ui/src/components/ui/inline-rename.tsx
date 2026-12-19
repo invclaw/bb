@@ -15,7 +15,7 @@ import {
   getDocumentLocale,
 } from "../../lib/document-locale";
 
-const inlineRenameI18n = createSharedTranslator({
+const inlineRenameI18n = createSharedTranslator("shared-ui-inline-rename", {
   en: {
     sectionExists: "A section with this name already exists.",
     itemMissing: "This item no longer exists.",

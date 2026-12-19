@@ -7,7 +7,7 @@ const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
-const scheduleTimeI18n = createSharedTranslator({
+const scheduleTimeI18n = createSharedTranslator("shared-ui-schedule-time", {
   en: {
     in5m: "In 5 minutes",
     in10m: "In 10 minutes",

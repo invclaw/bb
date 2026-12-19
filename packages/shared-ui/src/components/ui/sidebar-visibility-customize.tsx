@@ -22,20 +22,23 @@ import { SidebarCustomizePanel } from "./sidebar-customize-panel";
 import { useSidebarSortable } from "./sortable-motion";
 import { useSidebarReorderDnd } from "./use-sidebar-reorder-dnd";
 
-const sidebarVisibilityI18n = createSharedTranslator({
-  en: {
-    reorderItem: "Reorder {title}",
-    showInSidebar: "Show {title} in sidebar",
+const sidebarVisibilityI18n = createSharedTranslator(
+  "shared-ui-sidebar-visibility-customize",
+  {
+    en: {
+      reorderItem: "Reorder {title}",
+      showInSidebar: "Show {title} in sidebar",
+    },
+    "zh-CN": {
+      reorderItem: "调整 {title} 顺序",
+      showInSidebar: "在侧边栏中显示 {title}",
+    },
+    "zh-TW": {
+      reorderItem: "調整 {title} 順序",
+      showInSidebar: "在側邊欄中顯示 {title}",
+    },
   },
-  "zh-CN": {
-    reorderItem: "调整 {title} 顺序",
-    showInSidebar: "在侧边栏中显示 {title}",
-  },
-  "zh-TW": {
-    reorderItem: "調整 {title} 順序",
-    showInSidebar: "在側邊欄中顯示 {title}",
-  },
-});
+);
 
 export interface SidebarVisibilityItem {
   id: string;

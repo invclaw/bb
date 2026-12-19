@@ -8,20 +8,23 @@ import { SIDEBAR_CONTROL_BUTTON_CLASS } from "./sidebar-row-classes";
 import type { InlineRenameEditorProps } from "./inline-rename";
 import { isImeComposing, isNonImeKey } from "../../lib/ime-keyboard";
 
-const inlineRenameEditorI18n = createSharedTranslator({
-  en: {
-    savingName: "Saving name",
-    clearCustomName: "Clear custom name",
+const inlineRenameEditorI18n = createSharedTranslator(
+  "shared-ui-inline-rename-editor",
+  {
+    en: {
+      savingName: "Saving name",
+      clearCustomName: "Clear custom name",
+    },
+    "zh-CN": {
+      savingName: "正在保存名称",
+      clearCustomName: "清除自定义名称",
+    },
+    "zh-TW": {
+      savingName: "正在儲存名稱",
+      clearCustomName: "清除自訂名稱",
+    },
   },
-  "zh-CN": {
-    savingName: "正在保存名称",
-    clearCustomName: "清除自定义名称",
-  },
-  "zh-TW": {
-    savingName: "正在儲存名稱",
-    clearCustomName: "清除自訂名稱",
-  },
-});
+);
 
 export function InlineRenameEditor({
   session,
