@@ -153,15 +153,10 @@ export function usePluginLocalesSync(): void {
     staleTime: PLUGIN_LOCALES_STALE_TIME_MS,
   });
 
+  const catalogs = enabled ? query.data : undefined;
   useEffect(() => {
-    if (!enabled) {
-      emitPluginLocales(EMPTY_PLUGIN_LOCALES);
-      return;
-    }
-    if (query.data !== undefined) {
-      emitPluginLocales(query.data);
-    }
-  }, [enabled, query.data]);
+    emitPluginLocales(catalogs ?? EMPTY_PLUGIN_LOCALES);
+  }, [catalogs]);
 }
 
 export function setPluginLocalesForTest(next: PluginLocaleMap): void {
