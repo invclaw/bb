@@ -24,9 +24,8 @@ uses incremental checks from the last green main SHA and full checks nightly.
 Keep Required PR checks, safari, both version checks, bb box, domain review and
 stable plugin compatibility evidence. Skipping a hook never exempts a PR.
 Use `--stage incremental` to compare broader coverage locally. To roll back the
-PR policy, restore the incremental default in both `scripts/plan-ci.mjs` and
-`scripts/local-ci.mjs`. Compare plans from a clean, installed checkout with a
-pinned ancestor in BASE.
+PR policy, restore the incremental default in `scripts/lib/ci-stage.mjs`.
+Compare plans from a clean, installed checkout with a pinned ancestor in BASE.
 
 ```sh
 BASE=$(git merge-base origin/main HEAD)

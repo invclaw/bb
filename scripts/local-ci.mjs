@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { resolveCiStage } from "./lib/ci-stage.mjs";
 import {
   dedupeTestShards,
   detectUnverifiedPlatforms,
@@ -58,7 +59,7 @@ export function parseCliArgs(argv) {
     args: argv,
     options: {
       base: { type: "string", default: "origin/main" },
-      stage: { type: "string", default: "fast" },
+      stage: { type: "string" },
       "retry-failed": { type: "boolean", default: false },
       full: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
@@ -83,9 +84,7 @@ export function parseCliArgs(argv) {
     strict: true,
     allowPositionals: false,
   });
-  const stage = values.full ? "full" : values.stage;
-  if (!["fast", "incremental", "full"].includes(stage))
-    throw new Error("Unknown stage");
+  const stage = resolveCiStage(values);
   let postPr = null;
   if (values["post-pr"] !== undefined) {
     if (!/^[1-9]\d*$/u.test(values["post-pr"])) {

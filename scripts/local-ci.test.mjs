@@ -78,6 +78,11 @@ await test("parseCliArgs keeps the existing contract and validates new isolation
   ]);
   assert.equal(parsed.postPr, 103);
   assert.equal(parsed.stage, "fast");
+  assert.equal(parseCliArgs(["--full"]).stage, "full");
+  assert.throws(
+    () => parseCliArgs(["--stage", "unknown"]),
+    /Unknown CI stage/u,
+  );
   for (const stage of ["fast", "incremental", "full"]) {
     const run = parseCliArgs(["--stage", stage, "--post-pr", "103"]);
     assert.equal(run.stage, stage);
