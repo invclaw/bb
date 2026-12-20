@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "total": 2935,
+  "total": 2954,
   "files": {
     "apps/app/src/components/access/PairingScreen.tsx": [
       "[jsx-text] , or open Settings → Devices on a device that is already signed in, then enter the code.",
@@ -2808,6 +2808,27 @@
       "[jsx-text] Showing a saved copy. The registry could not be reached: {}",
       "[jsx-text] The registry could not be reached: {}",
       "[jsx-text] Update"
+    ],
+    "plugins/provider-antigravity/settings-section.tsx": [
+      "[jsx-attr:aria-label] Antigravity CLI path",
+      "[jsx-attr:placeholder] Leave empty to use agy on the host PATH",
+      "[jsx-text] AGY CLI path",
+      "[jsx-text] Antigravity",
+      "[jsx-text] CLI path",
+      "[jsx-text] Full access",
+      "[jsx-text] Hook action:",
+      "[jsx-text] Permissions",
+      "[jsx-text] Redetect",
+      "[jsx-text] Repair hooks",
+      "[jsx-text] Required",
+      "[jsx-text] Save path",
+      "[jsx-text] Sign-in",
+      "[jsx-text] Signed in",
+      "[jsx-text] The same host probe powers Settings, the BB CLI, and the SDK.",
+      "[jsx-text] Unavailable",
+      "[jsx-text] Unavailable",
+      "[jsx-text] Unknown",
+      "[jsx-text] Version"
     ],
     "plugins/provider-codex/app.tsx": [
       "[jsx-attr:aria-label] Tool arguments",
