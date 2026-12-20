@@ -1,4 +1,15 @@
 import {
+  sessionImportCommitRequestSchema,
+  sessionImportProvidersRequestSchema,
+  sessionImportSessionsRequestSchema,
+  type SessionImportCommitRequest,
+  type SessionImportCommitResponse,
+  type SessionImportProvidersRequest,
+  type SessionImportProvidersResponse,
+  type SessionImportSessionsRequest,
+  type SessionImportSessionsResponse,
+} from "./api/session-import.js";
+import {
   experimentalThreadActivityRequestSchema,
   type ExperimentalThreadActivityInput,
   type ExperimentalThreadActivityResponse,
@@ -2541,6 +2552,33 @@ export const publicApiRoutes = {
       method: "post",
       request: noRequest<EmptyInput>(),
       response: jsonResponse<SystemCliCommandStatus>(),
+    }),
+  },
+
+  sessionImport: {
+    providers: defineRoute({
+      path: "/session-import/providers",
+      method: "post",
+      request: jsonRequest<EmptyInput, SessionImportProvidersRequest>(
+        sessionImportProvidersRequestSchema,
+      ),
+      response: jsonResponse<SessionImportProvidersResponse>(),
+    }),
+    sessions: defineRoute({
+      path: "/session-import/sessions",
+      method: "post",
+      request: jsonRequest<EmptyInput, SessionImportSessionsRequest>(
+        sessionImportSessionsRequestSchema,
+      ),
+      response: jsonResponse<SessionImportSessionsResponse>(),
+    }),
+    commit: defineRoute({
+      path: "/session-import/import",
+      method: "post",
+      request: jsonRequest<EmptyInput, SessionImportCommitRequest>(
+        sessionImportCommitRequestSchema,
+      ),
+      response: jsonResponse<SessionImportCommitResponse>(),
     }),
   },
 };

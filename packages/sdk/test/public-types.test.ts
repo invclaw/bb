@@ -217,6 +217,7 @@ type ExpectedBbSdkKey =
   | "experimental_desktopBrowsers"
   | "experimental_promptHistory"
   | "experimental_server"
+  | "experimental_sessionImport"
   | "environments"
   | "files"
   | "guide"
@@ -329,6 +330,8 @@ type ExpectedPluginMarketplacesKey =
 type ExpectedPluginInstallJobsKey = "cancel" | "get" | "list";
 
 type ExpectedExperimentalPromptHistoryKey = "list";
+
+type ExpectedExperimentalSessionImportKey = "providers" | "sessions" | "commit";
 
 type ExpectedProjectsKey =
   | "machineEnvironment"
@@ -627,6 +630,9 @@ describe("SDK public type entrypoints", () => {
     expectTypeOf<
       keyof RootBbSdk["experimental_promptHistory"]
     >().toEqualTypeOf<ExpectedExperimentalPromptHistoryKey>();
+    expectTypeOf<
+      keyof RootBbSdk["experimental_sessionImport"]
+    >().toEqualTypeOf<ExpectedExperimentalSessionImportKey>();
     expectTypeOf<
       keyof RootBbSdk["providers"]
     >().toEqualTypeOf<ExpectedProvidersKey>();

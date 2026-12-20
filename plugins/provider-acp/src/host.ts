@@ -1,8 +1,16 @@
 import os from "node:os";
-import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
+import {
+  experimental_defineHostEntry,
+  experimental_fitNativeSessionTranscript,
+} from "@get-bb/plugin-sdk/host";
 import { experimental_probeAcpAgent } from "@get-bb/plugin-sdk/provider-bridge/acp";
 import { acpHostContract } from "./contract.js";
 import { resolveAcpNativeRoots } from "./native-roots/index.js";
+import {
+  listAcpSessions,
+  listAcpSessionSources,
+  readAcpSessionTranscript,
+} from "./native-session-import.js";
 
 import { experimental_steeringAcpProviderBridge } from "@get-bb/plugin-sdk/provider-bridge/acp";
 import { enhancedBin } from "./enhanced.js";
@@ -30,5 +38,36 @@ export default experimental_defineHostEntry({
         homeDir: os.homedir(),
         env: process.env,
       }),
+    "nativeSessionImport.sources": (input) =>
+      listAcpSessionSources({
+        providerId: input.providerId,
+        env: process.env,
+        homeDir: os.homedir(),
+      }),
+    "nativeSessionImport.list": (input) => {
+      if (input.sourceId !== undefined && input.sourceId !== "default") {
+        throw new Error(`Unknown ACP history source "${input.sourceId}"`);
+      }
+      return listAcpSessions({
+        providerId: input.providerId,
+        env: process.env,
+        homeDir: os.homedir(),
+        cursor: input.cursor,
+      });
+    },
+    "nativeSessionImport.read": async (input) => {
+      if (input.sourceId !== undefined && input.sourceId !== "default") {
+        throw new Error(`Unknown ACP history source "${input.sourceId}"`);
+      }
+      return experimental_fitNativeSessionTranscript(
+        await readAcpSessionTranscript({
+          providerId: input.providerId,
+          env: process.env,
+          homeDir: os.homedir(),
+          sessionId: input.sessionId,
+          cwd: input.cwd,
+        }),
+      );
+    },
   },
 });
