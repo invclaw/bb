@@ -14,6 +14,7 @@ import type {
   ExperimentalNativeSessionTranscript as NativeSessionTranscript,
   ExperimentalNativeSessionTurn as NativeSessionTurn,
   ExperimentalNativeSessionUserContent as NativeSessionUserContent,
+  ExperimentalNativeSessionWatchTarget as NativeSessionWatchTarget,
 } from "@get-bb/plugin-sdk/host";
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{8,128}$/u;
@@ -271,23 +272,33 @@ export function projectClaudeSessionMessages(
 export async function listClaudeSessionSources(args: {
   env: NodeJS.ProcessEnv;
   homeDir?: string;
-}): Promise<{ supported: true; sources: NativeSessionSource[] }> {
+}): Promise<{
+  supported: true;
+  sources: NativeSessionSource[];
+  watchTargets?: NativeSessionWatchTarget[];
+}> {
   const configDir = resolveClaudeConfigDir(args.env, args.homeDir);
   const exists = await stat(configDir)
     .then((info) => info.isDirectory())
     .catch(() => false);
+  if (!exists) {
+    return { supported: true, sources: [] };
+  }
+  const projectsDir = path.join(configDir, "projects");
+  const hasProjectsDir = await stat(projectsDir)
+    .then((info) => info.isDirectory())
+    .catch(() => false);
   return {
     supported: true,
-    sources: exists
-      ? [
-          {
-            id: "default",
-            path: configDir,
-            configured: true,
-            hasNames: true,
-          },
-        ]
-      : [],
+    sources: [
+      {
+        id: "default",
+        path: configDir,
+        configured: true,
+        hasNames: true,
+      },
+    ],
+    ...(hasProjectsDir ? { watchTargets: [{ rootPath: projectsDir }] } : {}),
   };
 }
 

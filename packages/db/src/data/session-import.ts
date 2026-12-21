@@ -301,6 +301,7 @@ export interface ListSyncCandidateThreadsArgs {
   providerIds: readonly string[];
   hostIds: readonly string[];
   limit?: number;
+  includeActive?: boolean;
 }
 
 function attachLatestProviderThreadIds<
@@ -394,6 +395,12 @@ export function listSyncCandidateThreads(
       ? Math.floor(args.limit)
       : 200;
 
+  const allowedStatuses =
+    args.includeActive === true
+      ? (["idle", "error", "active"] as const)
+      : (["idle", "error"] as const);
+  const allowedStatusSet = new Set<string>(allowedStatuses);
+
   if (args.threadIds !== undefined) {
     const uniqueThreadIds = [
       ...new Set(args.threadIds.filter((id) => id.length > 0)),
@@ -435,7 +442,7 @@ export function listSyncCandidateThreads(
     const eligible = rows.filter(
       (row): row is typeof row & { environmentId: string } =>
         row.environmentId !== null &&
-        (row.status === "idle" || row.status === "error") &&
+        allowedStatusSet.has(row.status) &&
         providerSet.has(row.providerId) &&
         hostSet.has(row.hostId),
     );
@@ -461,7 +468,7 @@ export function listSyncCandidateThreads(
     .where(
       and(
         isNull(threads.archivedAt),
-        inArray(threads.status, ["idle", "error"]),
+        inArray(threads.status, [...allowedStatuses]),
         isNull(threads.deletedAt),
         isNull(projects.deletedAt),
       ),

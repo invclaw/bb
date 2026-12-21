@@ -13,6 +13,7 @@ import type {
   ExperimentalNativeSessionTranscript as NativeSessionTranscript,
   ExperimentalNativeSessionTurn as NativeSessionTurn,
   ExperimentalNativeSessionUserContent as NativeSessionUserContent,
+  ExperimentalNativeSessionWatchTarget as NativeSessionWatchTarget,
 } from "@get-bb/plugin-sdk/host";
 
 const UUID_RE =
@@ -502,10 +503,32 @@ async function collectIndexedSessions(args: {
   );
 }
 
+const BRAIN_WATCH_IGNORES = [
+  "**/scratch/**",
+  "**/.git/**",
+  "**/node_modules/**",
+  "**/.user_uploaded/**",
+];
+const STORE_WATCH_FALLBACK_IGNORES = [
+  "**/scratch/**",
+  "**/.git/**",
+  "**/node_modules/**",
+  "**/cache/**",
+  "**/.cache/**",
+  "**/log/**",
+  "**/logs/**",
+  "**/tmp/**",
+  "**/crashes/**",
+];
+
 export async function listAntigravitySessionSources(args: {
   env: NodeJS.ProcessEnv;
   homeDir?: string;
-}): Promise<{ supported: boolean; sources: NativeSessionSource[] }> {
+}): Promise<{
+  supported: boolean;
+  sources: NativeSessionSource[];
+  watchTargets?: NativeSessionWatchTarget[];
+}> {
   const homeDir = args.homeDir ?? os.homedir();
   const { stores } = await discoverAntigravityStores(args.env, homeDir);
   if (stores.length === 0) {
@@ -513,6 +536,34 @@ export async function listAntigravitySessionSources(args: {
   }
   const preferred =
     stores.find((store) => store.name === "antigravity") ?? stores[0]!;
+  const watchTargets: NativeSessionWatchTarget[] = [];
+  for (const store of stores) {
+    const conversationsDir = path.join(store.dir, "conversations");
+    const brainDir = path.join(store.dir, "brain");
+    const [hasConversations, hasBrain] = await Promise.all([
+      stat(conversationsDir)
+        .then((info) => info.isDirectory())
+        .catch(() => false),
+      stat(brainDir)
+        .then((info) => info.isDirectory())
+        .catch(() => false),
+    ]);
+    if (hasConversations) {
+      watchTargets.push({ rootPath: conversationsDir, ignoredPaths: [] });
+    }
+    if (hasBrain) {
+      watchTargets.push({
+        rootPath: brainDir,
+        ignoredPaths: [...BRAIN_WATCH_IGNORES],
+      });
+    }
+    if (!hasConversations && !hasBrain) {
+      watchTargets.push({
+        rootPath: store.dir,
+        ignoredPaths: [...STORE_WATCH_FALLBACK_IGNORES],
+      });
+    }
+  }
   return {
     supported: true,
     sources: [
@@ -523,6 +574,7 @@ export async function listAntigravitySessionSources(args: {
         hasNames: true,
       },
     ],
+    watchTargets,
   };
 }
 

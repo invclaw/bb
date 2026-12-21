@@ -24,6 +24,7 @@ import {
   nativeSessionTranscriptSchema,
   nativeSessionTurnSchema,
   nativeSessionUserContentSchema,
+  nativeSessionWatchTargetSchema,
   type NativeSessionItem,
   type NativeSessionItemStatus,
   type NativeSessionProject,
@@ -32,12 +33,14 @@ import {
   type NativeSessionTranscript,
   type NativeSessionTurn,
   type NativeSessionUserContent,
+  type NativeSessionWatchTarget,
 } from "@bb/server-contract";
 import { defineRpcContract } from "./rpc-contract.js";
 
 export {
   nativeSessionProjectSchema as experimental_nativeSessionProjectSchema,
   nativeSessionSourceSchema as experimental_nativeSessionSourceSchema,
+  nativeSessionWatchTargetSchema as experimental_nativeSessionWatchTargetSchema,
   nativeSessionSummarySchema as experimental_nativeSessionSummarySchema,
   nativeSessionUserContentSchema as experimental_nativeSessionUserContentSchema,
   nativeSessionItemStatusSchema as experimental_nativeSessionItemStatusSchema,
@@ -54,6 +57,7 @@ export {
 
 export type ExperimentalNativeSessionProject = NativeSessionProject;
 export type ExperimentalNativeSessionSource = NativeSessionSource;
+export type ExperimentalNativeSessionWatchTarget = NativeSessionWatchTarget;
 export type ExperimentalNativeSessionSummary = NativeSessionSummary;
 export type ExperimentalNativeSessionUserContent = NativeSessionUserContent;
 export type ExperimentalNativeSessionItemStatus = NativeSessionItemStatus;

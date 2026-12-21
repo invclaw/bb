@@ -24,6 +24,10 @@ import { withManualMachineProvider } from "./services/machines/manual-provider.j
 import { registerDesktopBrowserRoutes } from "./routes/desktop-browsers.js";
 import { registerSessionImportRoutes } from "./routes/session-import.js";
 import {
+  createNativeSessionAutoSyncCoordinator,
+  type NativeSessionAutoSyncCoordinator,
+} from "./services/session-import-auto-sync.js";
+import {
   INSTALL_MACHINE_SCRIPT_PATH,
   INSTALL_MACHINE_WINDOWS_SCRIPT_PATH,
 } from "./install-machine-asset.js";
@@ -202,6 +206,7 @@ interface ServerApp {
   pluginService: PluginService;
   pluginCatalogService: PluginCatalogService;
   serverMove: ServerMoveCoordinator;
+  nativeSessionAutoSync: NativeSessionAutoSyncCoordinator;
 }
 
 interface CloseWebSocketServerArgs {
@@ -837,6 +842,7 @@ export function createApp(
     }
     return next();
   });
+  const nativeSessionAutoSync = createNativeSessionAutoSyncCoordinator(deps);
   const pluginService = createPluginService({
     machineEnrollments: getMachineEnrollmentService(deps),
     db: deps.db,
@@ -893,10 +899,12 @@ export function createApp(
       deps.projectSkillIndexes.clear();
       deps.providerRegistry.forgetAllInstalled();
       requestHostDerivedStateRefreshForPluginChange(deps);
+      nativeSessionAutoSync.reconcileAllOnlineHosts({ invalidateCache: true });
     },
     onPluginsChanged: () => {
       requestHostDerivedStateRefreshForPluginChange(deps);
       refreshServerAccessOrigins(deps);
+      nativeSessionAutoSync.reconcileAllOnlineHosts({ invalidateCache: true });
     },
     onPluginUnregistered: (pluginId) => {
       releasePluginEnvironmentHolds(deps, pluginId);
@@ -1163,6 +1171,7 @@ export function createApp(
         target,
         pluginService,
         serverMove,
+        nativeSessionAutoSync,
       );
       return {
         onOpen: (_event, socket) => events.onOpen(socket),
@@ -1207,5 +1216,6 @@ export function createApp(
     pluginService,
     pluginCatalogService,
     serverMove,
+    nativeSessionAutoSync,
   };
 }

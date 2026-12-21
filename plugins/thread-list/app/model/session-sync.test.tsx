@@ -141,4 +141,103 @@ describe("sidebar session sync button", () => {
       ).toBeNull();
     });
   });
+
+  it("clears the Sync pill automatically when server auto-sync appends events", async () => {
+    setPreferencesMirrorStorageForTest(null);
+    let threadChangedCallback:
+      | ((event: {
+          type: "changed";
+          entity: "thread";
+          id?: string;
+          changes: readonly string[];
+        }) => void)
+      | null = null;
+    const syncStatus = vi.fn(async () => ({
+      threads: [
+        {
+          threadId: "thr_auto_1",
+          providerId: "test-agent",
+          hostId: "host_1",
+          sessionId: "sess_auto_1",
+          nativeUpdatedAt: "2026-04-03T00:00:00.000Z",
+          localUpdatedAt: "2026-04-02T00:00:00.000Z",
+          title: "Auto Synced Chat",
+        },
+      ],
+    }));
+
+    await act(async () => {
+      renderSlot(
+        registration,
+        {
+          activeThreadId: "thr_auto_1",
+          activeProjectId: "proj_1",
+          isCompactViewport: false,
+          experimental_scrollElement: scrollElement,
+          onNavigate: () => undefined,
+        },
+        {
+          sdk: {
+            subscribe: (args) => {
+              if (args.event === "thread:changed") {
+                threadChangedCallback = args.callback as unknown as (event: {
+                  type: "changed";
+                  entity: "thread";
+                  id?: string;
+                  changes: readonly string[];
+                }) => void;
+              }
+              return () => {};
+            },
+            threads: { list: async () => [] },
+            experimental_sessionImport: {
+              syncStatus,
+              sync: vi.fn(),
+            },
+          },
+          sidebarThreads: {
+            projects: [makePluginProject({ id: "proj_1", name: "yuehuali" })],
+            sections: [],
+            threads: [
+              makeSidebarThread({
+                id: "thr_auto_1",
+                projectId: "proj_1",
+                title: "Auto Synced Chat",
+              }),
+            ],
+          },
+          rpc: {
+            listPreferences: () => ({
+              preferences: {
+                ...defaultPreferences(),
+                organizationMode: "chronological",
+              },
+            }),
+            setPreference: (input: unknown) => input,
+          },
+        },
+      );
+    });
+
+    await screen.findByRole("button", {
+      name: /Sync new messages for Auto Synced Chat/i,
+    });
+
+    await act(async () => {
+      threadChangedCallback?.({
+        type: "changed",
+        entity: "thread",
+        id: "thr_auto_1",
+        changes: ["events-appended"],
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("button", {
+          name: /Sync new messages for Auto Synced Chat/i,
+        }),
+      ).toBeNull();
+    });
+  });
 });

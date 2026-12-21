@@ -18,6 +18,7 @@ import {
   isAbsoluteHostPath,
   type ThreadEventItem,
 } from "@bb/domain";
+import type { HostDaemonWatchSetNativeSessionTarget } from "@bb/host-daemon-contract";
 import {
   nativeSessionImportListHostOutputSchema,
   nativeSessionImportReadHostOutputSchema,
@@ -54,6 +55,17 @@ const LIST_TIMEOUT_MS = 20_000;
 const READ_TIMEOUT_MS = 30_000;
 const SYNC_DRIFT_TOLERANCE_MS = 5_000;
 const MAX_SYNC_STATUS_PAGES = 5;
+const MAX_NATIVE_SESSION_WATCH_TARGETS_PER_PROVIDER = 32;
+const DEFAULT_NATIVE_SESSION_WATCH_IGNORES: readonly string[] = [
+  "**/.git/**",
+  "**/node_modules/**",
+  "**/cache/**",
+  "**/.cache/**",
+  "**/logs/**",
+  "**/log/**",
+  "**/tmp/**",
+  "**/temp/**",
+];
 
 interface OnlineTargetHost {
   id: string;
@@ -683,6 +695,228 @@ export async function commitSessionImport(
   return { imported, failed };
 }
 
+export async function resolveNativeSessionWatchTargetsForProvider(
+  deps: Pick<
+    AppDeps,
+    | "config"
+    | "db"
+    | "hub"
+    | "lifecycleDedupers"
+    | "logger"
+    | "machineAuth"
+    | "threadTokens"
+    | "providerRegistry"
+    | "pluginHostArtifacts"
+    | "aiServices"
+    | "skillTreeRegistry"
+    | "telemetry"
+  >,
+  args: {
+    hostId: string;
+    providerId: string;
+    signal?: AbortSignal;
+  },
+): Promise<HostDaemonWatchSetNativeSessionTarget[]> {
+  if (!deps.hub.hasDaemonForHost(args.hostId)) {
+    return [];
+  }
+  const disabled = deps.providerRegistry.disabledProviderIds();
+  if (disabled.has(args.providerId)) {
+    return [];
+  }
+  const registration = deps.providerRegistry.get(args.providerId);
+  if (
+    registration === null ||
+    registration.info.capabilities.supportsSessionImport !== true
+  ) {
+    return [];
+  }
+  const artifact = deps.pluginHostArtifacts.get(registration.pluginId);
+  if (artifact === undefined) {
+    return [];
+  }
+  const providerOptions = providerOptionsForHost(registration, args.hostId);
+
+  try {
+    const raw = await callPluginHostRpc(deps, {
+      pluginId: registration.pluginId,
+      contract: experimental_sessionImportHostContract,
+      method: "nativeSessionImport.sources",
+      input: {
+        providerId: registration.info.id,
+        ...(providerOptions !== undefined ? { providerOptions } : {}),
+      },
+      hostId: args.hostId,
+      signal: args.signal,
+      timeoutMs: SOURCES_TIMEOUT_MS,
+      artifact,
+    });
+    const parsed = nativeSessionImportSourcesHostOutputSchema.parse(raw);
+    if (!parsed.supported) {
+      return [];
+    }
+
+    const rawTargets =
+      parsed.watchTargets !== undefined && parsed.watchTargets.length > 0
+        ? parsed.watchTargets.map((target) => ({
+            providerId: registration.info.id,
+            rootPath: target.rootPath,
+            ignoredPaths:
+              target.ignoredPaths !== undefined
+                ? [...target.ignoredPaths]
+                : [...DEFAULT_NATIVE_SESSION_WATCH_IGNORES],
+          }))
+        : parsed.sources.map((source) => ({
+            providerId: registration.info.id,
+            rootPath: source.path,
+            ignoredPaths: [...DEFAULT_NATIVE_SESSION_WATCH_IGNORES],
+          }));
+
+    const seen = new Set<string>();
+    const targets: HostDaemonWatchSetNativeSessionTarget[] = [];
+    for (const target of rawTargets) {
+      if (seen.has(target.rootPath)) continue;
+      seen.add(target.rootPath);
+      targets.push(target);
+      if (targets.length >= MAX_NATIVE_SESSION_WATCH_TARGETS_PER_PROVIDER) {
+        break;
+      }
+    }
+    return targets;
+  } catch (error) {
+    deps.logger.debug(
+      {
+        providerId: args.providerId,
+        hostId: args.hostId,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      "Failed to resolve native session watch targets for provider",
+    );
+    return [];
+  }
+}
+
+export async function scanProviderNativeSessionUpdatedTimes(
+  deps: Pick<
+    AppDeps,
+    | "config"
+    | "db"
+    | "hub"
+    | "lifecycleDedupers"
+    | "logger"
+    | "machineAuth"
+    | "threadTokens"
+    | "providerRegistry"
+    | "pluginHostArtifacts"
+    | "aiServices"
+    | "skillTreeRegistry"
+    | "telemetry"
+  >,
+  args: {
+    hostId: string;
+    providerId: string;
+    sessionIds: ReadonlySet<string>;
+    minUpdatedAtMs: number;
+    driftToleranceMs?: number;
+    signal?: AbortSignal;
+  },
+): Promise<Map<string, { updatedAtMs: number; title: string | null }>> {
+  const matched = new Map<
+    string,
+    { updatedAtMs: number; title: string | null }
+  >();
+  if (args.sessionIds.size === 0 || !deps.hub.hasDaemonForHost(args.hostId)) {
+    return matched;
+  }
+  const disabled = deps.providerRegistry.disabledProviderIds();
+  if (disabled.has(args.providerId)) {
+    return matched;
+  }
+  const registration = deps.providerRegistry.get(args.providerId);
+  if (
+    registration === null ||
+    registration.info.capabilities.supportsSessionImport !== true
+  ) {
+    return matched;
+  }
+  const artifact = deps.pluginHostArtifacts.get(registration.pluginId);
+  if (artifact === undefined) {
+    return matched;
+  }
+  const providerOptions = providerOptionsForHost(registration, args.hostId);
+  const driftToleranceMs = args.driftToleranceMs ?? SYNC_DRIFT_TOLERANCE_MS;
+  const remaining = new Set(args.sessionIds);
+  let cursor: string | undefined;
+
+  try {
+    for (
+      let pageIndex = 0;
+      pageIndex < MAX_SYNC_STATUS_PAGES && remaining.size > 0;
+      pageIndex += 1
+    ) {
+      if (args.signal?.aborted) {
+        break;
+      }
+      const raw = await callPluginHostRpc(deps, {
+        pluginId: registration.pluginId,
+        contract: experimental_sessionImportHostContract,
+        method: "nativeSessionImport.list",
+        input: {
+          providerId: registration.info.id,
+          ...(providerOptions !== undefined ? { providerOptions } : {}),
+          ...(cursor !== undefined ? { cursor } : {}),
+        },
+        hostId: args.hostId,
+        signal: args.signal,
+        timeoutMs: LIST_TIMEOUT_MS,
+        artifact,
+      });
+      const parsed = nativeSessionImportListHostOutputSchema.parse(raw);
+      if (!parsed.available || parsed.sessions.length === 0) {
+        break;
+      }
+
+      let newestOnPageMs = -1;
+      for (const session of parsed.sessions) {
+        const nativeUpdatedMs = parseIsoMs(session.updatedAt);
+        if (nativeUpdatedMs !== null && nativeUpdatedMs > newestOnPageMs) {
+          newestOnPageMs = nativeUpdatedMs;
+        }
+        if (!remaining.has(session.sessionId)) {
+          continue;
+        }
+        remaining.delete(session.sessionId);
+        if (nativeUpdatedMs !== null) {
+          matched.set(session.sessionId, {
+            updatedAtMs: nativeUpdatedMs,
+            title: session.title,
+          });
+        }
+      }
+
+      if (
+        parsed.nextCursor === null ||
+        (newestOnPageMs >= 0 &&
+          newestOnPageMs <= args.minUpdatedAtMs + driftToleranceMs)
+      ) {
+        break;
+      }
+      cursor = parsed.nextCursor;
+    }
+  } catch (error) {
+    deps.logger.debug(
+      {
+        providerId: args.providerId,
+        hostId: args.hostId,
+        error: error instanceof Error ? error.message : String(error),
+      },
+      "Failed to check native session sync status for provider",
+    );
+  }
+
+  return matched;
+}
+
 export async function getSessionImportSyncStatus(
   deps: AppDeps,
   input: SessionImportSyncStatusRequest = {},
@@ -698,23 +932,23 @@ export async function getSessionImportSyncStatus(
   }
 
   const disabled = deps.providerRegistry.disabledProviderIds();
-  const importableById = new Map<string, ProviderRegistration>();
+  const importableIds: string[] = [];
   for (const registration of deps.providerRegistry.list()) {
     if (
       !disabled.has(registration.info.id) &&
       registration.info.capabilities.supportsSessionImport === true &&
       deps.pluginHostArtifacts.get(registration.pluginId) !== undefined
     ) {
-      importableById.set(registration.info.id, registration);
+      importableIds.push(registration.info.id);
     }
   }
-  if (importableById.size === 0) {
+  if (importableIds.length === 0) {
     return { threads: [] };
   }
 
   const candidates = listSyncCandidateThreads(deps.db, {
     ...(input.threadIds !== undefined ? { threadIds: input.threadIds } : {}),
-    providerIds: [...importableById.keys()],
+    providerIds: importableIds,
     hostIds: onlineHostIds,
   });
   if (candidates.length === 0) {
@@ -741,19 +975,6 @@ export async function getSessionImportSyncStatus(
 
   const groupResults = await Promise.all(
     [...grouped.values()].map(async (group) => {
-      const registration = importableById.get(group.providerId);
-      if (registration === undefined) {
-        return [] as SessionImportSyncStatusEntry[];
-      }
-      const artifact = deps.pluginHostArtifacts.get(registration.pluginId);
-      if (artifact === undefined) {
-        return [] as SessionImportSyncStatusEntry[];
-      }
-      const providerOptions = providerOptionsForHost(
-        registration,
-        group.hostId,
-      );
-
       const candidatesBySession = new Map<string, SyncCandidateThread[]>();
       let minUpdatedAt = Number.POSITIVE_INFINITY;
       for (const candidate of group.items) {
@@ -768,90 +989,36 @@ export async function getSessionImportSyncStatus(
         list.push(candidate);
       }
 
-      const remaining = new Set(candidatesBySession.keys());
+      const matched = await scanProviderNativeSessionUpdatedTimes(deps, {
+        hostId: group.hostId,
+        providerId: group.providerId,
+        sessionIds: new Set(candidatesBySession.keys()),
+        minUpdatedAtMs: minUpdatedAt,
+        driftToleranceMs: SYNC_DRIFT_TOLERANCE_MS,
+        signal,
+      });
+
       const outdated: SessionImportSyncStatusEntry[] = [];
-      let cursor: string | undefined;
-
-      try {
-        for (
-          let pageIndex = 0;
-          pageIndex < MAX_SYNC_STATUS_PAGES && remaining.size > 0;
-          pageIndex += 1
-        ) {
-          if (signal?.aborted) {
-            break;
-          }
-          const raw = await callPluginHostRpc(deps, {
-            pluginId: registration.pluginId,
-            contract: experimental_sessionImportHostContract,
-            method: "nativeSessionImport.list",
-            input: {
-              providerId: registration.info.id,
-              ...(providerOptions !== undefined ? { providerOptions } : {}),
-              ...(cursor !== undefined ? { cursor } : {}),
-            },
-            hostId: group.hostId,
-            signal,
-            timeoutMs: LIST_TIMEOUT_MS,
-            artifact,
-          });
-          const parsed = nativeSessionImportListHostOutputSchema.parse(raw);
-          if (!parsed.available || parsed.sessions.length === 0) {
-            break;
-          }
-
-          let newestOnPageMs = -1;
-          for (const session of parsed.sessions) {
-            const nativeUpdatedMs = parseIsoMs(session.updatedAt);
-            if (nativeUpdatedMs !== null && nativeUpdatedMs > newestOnPageMs) {
-              newestOnPageMs = nativeUpdatedMs;
-            }
-            const matching = candidatesBySession.get(session.sessionId);
-            if (matching === undefined) {
-              continue;
-            }
-            remaining.delete(session.sessionId);
-            if (nativeUpdatedMs === null) {
-              continue;
-            }
-            for (const candidate of matching) {
-              if (
-                nativeUpdatedMs >
-                candidate.updatedAt + SYNC_DRIFT_TOLERANCE_MS
-              ) {
-                outdated.push({
-                  threadId: candidate.threadId,
-                  providerId: candidate.providerId,
-                  hostId: candidate.hostId,
-                  sessionId: candidate.providerThreadId,
-                  nativeUpdatedAt: new Date(nativeUpdatedMs).toISOString(),
-                  localUpdatedAt: new Date(candidate.updatedAt).toISOString(),
-                  title: session.title,
-                });
-              }
-            }
-          }
-
+      for (const [sessionId, info] of matched) {
+        const matching = candidatesBySession.get(sessionId);
+        if (matching === undefined) continue;
+        for (const candidate of matching) {
           if (
-            parsed.nextCursor === null ||
-            (newestOnPageMs >= 0 &&
-              newestOnPageMs <= minUpdatedAt + SYNC_DRIFT_TOLERANCE_MS)
+            info.updatedAtMs >
+            candidate.updatedAt + SYNC_DRIFT_TOLERANCE_MS
           ) {
-            break;
+            outdated.push({
+              threadId: candidate.threadId,
+              providerId: candidate.providerId,
+              hostId: candidate.hostId,
+              sessionId: candidate.providerThreadId,
+              nativeUpdatedAt: new Date(info.updatedAtMs).toISOString(),
+              localUpdatedAt: new Date(candidate.updatedAt).toISOString(),
+              title: info.title,
+            });
           }
-          cursor = parsed.nextCursor;
         }
-      } catch (error) {
-        deps.logger.debug(
-          {
-            providerId: group.providerId,
-            hostId: group.hostId,
-            error: error instanceof Error ? error.message : String(error),
-          },
-          "Failed to check native session sync status for provider",
-        );
       }
-
       return outdated;
     }),
   );

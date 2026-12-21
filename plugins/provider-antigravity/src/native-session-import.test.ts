@@ -255,6 +255,11 @@ describe("antigravity native session import", () => {
     });
     expect(sources.supported).toBe(true);
     expect(sources.sources).toHaveLength(1);
+    expect(sources.watchTargets?.map((target) => target.rootPath)).toEqual([
+      path.join(geminiDir, "antigravity-cli", "brain"),
+      path.join(geminiDir, "antigravity", "brain"),
+    ]);
+    expect(sources.watchTargets?.[0]?.ignoredPaths).toContain("**/scratch/**");
 
     const listed = await listAntigravitySessions({
       env,

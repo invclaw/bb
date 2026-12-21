@@ -21,6 +21,16 @@ export const nativeSessionSourceSchema = z
   .strict();
 export type NativeSessionSource = z.infer<typeof nativeSessionSourceSchema>;
 
+export const nativeSessionWatchTargetSchema = z
+  .object({
+    rootPath: z.string().min(1).max(4096),
+    ignoredPaths: z.array(z.string().min(1).max(4096)).max(64).optional(),
+  })
+  .strict();
+export type NativeSessionWatchTarget = z.infer<
+  typeof nativeSessionWatchTargetSchema
+>;
+
 export const nativeSessionSummarySchema = z
   .object({
     sessionId: boundedIdSchema,
@@ -153,6 +163,7 @@ export const nativeSessionImportSourcesHostOutputSchema = z
   .object({
     supported: z.boolean(),
     sources: z.array(nativeSessionSourceSchema),
+    watchTargets: z.array(nativeSessionWatchTargetSchema).max(32).optional(),
   })
   .strict();
 

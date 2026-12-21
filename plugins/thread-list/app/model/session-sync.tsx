@@ -147,7 +147,8 @@ function startSessionSyncMonitor(sdk: PluginBrowserBbSdk, store: Store) {
             if (!id) return;
             if (
               changes.includes("thread-deleted") ||
-              changes.includes("archived-changed")
+              changes.includes("archived-changed") ||
+              changes.includes("events-appended")
             ) {
               store.set(syncableThreadIdsAtom, (previous) => {
                 if (!previous.has(id)) return previous;

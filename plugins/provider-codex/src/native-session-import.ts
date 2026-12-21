@@ -14,6 +14,7 @@ import type {
   ExperimentalNativeSessionTranscript as NativeSessionTranscript,
   ExperimentalNativeSessionTurn as NativeSessionTurn,
   ExperimentalNativeSessionUserContent as NativeSessionUserContent,
+  ExperimentalNativeSessionWatchTarget as NativeSessionWatchTarget,
 } from "@get-bb/plugin-sdk/host";
 
 const UUID_PATTERN =
@@ -123,7 +124,11 @@ export function resolveConfiguredCodexHome(
 export async function discoverCodexSessionSources(
   configuredHome: string,
   discoveryRoot: string = homedir(),
-): Promise<{ supported: boolean; sources: NativeSessionSource[] }> {
+): Promise<{
+  supported: boolean;
+  sources: NativeSessionSource[];
+  watchTargets?: NativeSessionWatchTarget[];
+}> {
   const canonicalConfigured = await realpath(configuredHome).catch(
     () => configuredHome,
   );
@@ -142,14 +147,14 @@ export async function discoverCodexSessionSources(
   ];
   const seen = new Set<string>();
   const sources: NativeSessionSource[] = [];
+  const watchTargets: NativeSessionWatchTarget[] = [];
   for (const candidate of candidates.slice(0, 100)) {
     const resolved = await realpath(candidate).catch(() => null);
     if (resolved === null || seen.has(resolved)) continue;
     seen.add(resolved);
+    const sessionsDir = join(resolved, "sessions");
     const hasSessionsDir =
-      (
-        await stat(join(resolved, "sessions")).catch(() => null)
-      )?.isDirectory() === true;
+      (await stat(sessionsDir).catch(() => null))?.isDirectory() === true;
     const hasSqlite = (await findLatestStateSqlite(resolved)) !== null;
     if (resolved !== canonicalConfigured && !hasSessionsDir && !hasSqlite) {
       continue;
@@ -167,8 +172,15 @@ export async function discoverCodexSessionSources(
       configured: resolved === canonicalConfigured,
       hasNames,
     });
+    watchTargets.push({
+      rootPath: hasSessionsDir ? sessionsDir : resolved,
+    });
   }
-  return { supported: true, sources };
+  return {
+    supported: true,
+    sources,
+    ...(watchTargets.length > 0 ? { watchTargets } : {}),
+  };
 }
 
 export async function resolveCodexSourceHome(args: {
