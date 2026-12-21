@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   AGY_ACP_DIALECT,
   CODEBUDDY_ACP_DIALECT,
@@ -6,11 +6,14 @@ import {
   GROK_ACP_DIALECT,
   OMP_ACP_DIALECT,
   OPENCODE_ACP_DIALECT,
+  compactionOutcomeForEndTurn,
   grokContextUsageFromPromptResult,
   grokContextWindowSizeFromSessionModels,
   registerAcpDialect,
   resolveAcpDialect,
 } from "./dialect.js";
+import type { AcpAgentCapabilities } from "./client/capabilities.js";
+import type { AcpSteerAgent } from "./steering.js";
 import type { AcpToolCallUpdateEvent } from "./wire.js";
 
 describe("resolveAcpDialect", () => {
@@ -541,5 +544,175 @@ describe("CODEBUDDY_ACP_DIALECT", () => {
     expect(
       CODEBUDDY_ACP_DIALECT.promptResultError?.({ stopReason: "end_turn" }),
     ).toBeUndefined();
+  });
+
+  it("maps codebuddy.ai/toolName metadata to ACP tool identities", () => {
+    expect(
+      CODEBUDDY_ACP_DIALECT.toolIdentity?.(
+        toolCall({ _meta: { "codebuddy.ai/toolName": "Bash" } }),
+      ),
+    ).toEqual({ name: "Bash", kind: "execute" });
+    expect(
+      CODEBUDDY_ACP_DIALECT.toolIdentity?.(
+        toolCall({ _meta: { "codebuddy.ai/toolName": "WebSearch" } }),
+      ),
+    ).toEqual({ name: "WebSearch", kind: "search" });
+    expect(
+      CODEBUDDY_ACP_DIALECT.toolIdentity?.(
+        toolCall({ _meta: { "codebuddy.ai/toolName": "CustomMcpTool" } }),
+      ),
+    ).toEqual({ name: "CustomMcpTool" });
+    expect(CODEBUDDY_ACP_DIALECT.toolIdentity?.(toolCall({}))).toBeUndefined();
+  });
+
+  it("classifies subagent delegations, AskUserQuestion, and WebSearch calls", () => {
+    expect(
+      CODEBUDDY_ACP_DIALECT.classifyToolCall?.(
+        toolCall({
+          toolCallId: "sub-1",
+          kind: "other",
+          title: "@researcher",
+          _meta: {
+            "codebuddy.ai/toolName": "Agent",
+            "codebuddy.ai/isSubagent": true,
+            "codebuddy.ai/subagentType": "Explore",
+            "codebuddy.ai/memberName": "researcher",
+            "codebuddy.ai/description": "Inspect provider hooks",
+            "codebuddy.ai/isBackground": true,
+          },
+        }),
+      ),
+    ).toEqual({
+      item: {
+        type: "delegation",
+        childRef: "sub-1",
+        label: "Inspect provider hooks",
+        background: true,
+      },
+      presentation: {
+        icon: { glyph: "UserRound" },
+        label: { pending: "Running subagent", completed: "Subagent finished" },
+        title: "Inspect provider hooks",
+        detail: "@researcher · Explore",
+      },
+    });
+
+    expect(
+      CODEBUDDY_ACP_DIALECT.classifyToolCall?.(
+        toolCall({
+          _meta: { "codebuddy.ai/toolName": "AskUserQuestion" },
+          rawInput: {
+            questions: [{ question: "Which target branch should I use?" }],
+          },
+        }),
+      ),
+    ).toMatchObject({
+      item: { type: "tool", tool: "AskUserQuestion" },
+      presentation: {
+        icon: { glyph: "MessageQuestion" },
+        title: "Which target branch should I use?",
+      },
+    });
+
+    expect(
+      CODEBUDDY_ACP_DIALECT.classifyToolCall?.(
+        toolCall({
+          kind: "fetch",
+          _meta: { "codebuddy.ai/toolName": "WebSearch" },
+          rawInput: { query: "agent client protocol spec" },
+        }),
+      ),
+    ).toMatchObject({
+      item: {
+        type: "search",
+        mode: "content",
+        query: "agent client protocol spec",
+      },
+    });
+
+    expect(
+      CODEBUDDY_ACP_DIALECT.classifyToolCall?.(
+        toolCall({
+          kind: "execute",
+          _meta: { "codebuddy.ai/toolName": "Bash" },
+          rawInput: { command: "ls" },
+        }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("steers active turns via session/steer and rejects slash commands", async () => {
+    const steering = CODEBUDDY_ACP_DIALECT.steering?.(
+      {} as AcpAgentCapabilities,
+    );
+    expect(steering).toBeDefined();
+    expect(steering?.takes([{ type: "text", text: "focus on tests" }])).toBe(
+      true,
+    );
+    expect(
+      steering?.takes([{ type: "image", data: "abc", mimeType: "image/png" }]),
+    ).toBe(true);
+    expect(steering?.takes([{ type: "text", text: "  /compact" }])).toBe(false);
+    expect(steering?.takes([{ type: "text", text: "   " }])).toBe(false);
+
+    const request = vi.fn();
+    const agent: AcpSteerAgent = {
+      sessionId: "sess-1",
+      request,
+    };
+    const prompt = [{ type: "text", text: "switch to vitest" }];
+
+    request.mockResolvedValueOnce({ steered: true, ownerRequestId: "req-1" });
+    await expect(
+      steering?.send(agent, { prompt, accept: () => {} }),
+    ).resolves.toBe("injected");
+    expect(request).toHaveBeenLastCalledWith(
+      "session/steer",
+      { sessionId: "sess-1", contentBlocks: prompt },
+      expect.anything(),
+    );
+
+    request.mockResolvedValueOnce({ steered: false, reason: "idle" });
+    await expect(
+      steering?.send(agent, { prompt, accept: () => {} }),
+    ).resolves.toBe("promptRequired");
+
+    request.mockResolvedValueOnce({ steered: false, reason: "stale" });
+    await expect(
+      steering?.send(agent, { prompt, accept: () => {} }),
+    ).resolves.toBe("promptRequired");
+
+    request.mockResolvedValueOnce({ steered: false });
+    await expect(
+      steering?.send(agent, { prompt, accept: () => {} }),
+    ).resolves.toBe("refused");
+
+    request.mockRejectedValueOnce(new Error("Method not found"));
+    await expect(
+      steering?.send(agent, { prompt, accept: () => {} }),
+    ).resolves.toBe("refused");
+  });
+
+  it("interprets skipped compaction metadata on end_turn", () => {
+    expect(
+      compactionOutcomeForEndTurn(CODEBUDDY_ACP_DIALECT, "", {
+        stopReason: "end_turn",
+        _meta: {
+          compact: {
+            status: "skipped",
+            message: "Compaction vetoed by hook",
+          },
+        },
+      }),
+    ).toEqual({
+      status: "skipped",
+      detail: "Compaction vetoed by hook",
+    });
+
+    expect(
+      compactionOutcomeForEndTurn(CODEBUDDY_ACP_DIALECT, "", {
+        stopReason: "end_turn",
+      }),
+    ).toEqual({ status: "completed" });
   });
 });

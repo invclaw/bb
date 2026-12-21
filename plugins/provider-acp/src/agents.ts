@@ -3,6 +3,7 @@ import type { PluginProviderReasoningLevel } from "@get-bb/plugin-sdk";
 import { experimental_acpLaunchSpecSchema } from "@get-bb/plugin-sdk/provider-bridge/acp";
 import type { AcpLaunchSpec } from "@get-bb/plugin-sdk/provider-bridge/acp";
 import type { AcpNativeRootsResolver } from "./native-roots/resolver.js";
+import { CODEBUDDY_NATIVE_ROOTS_RESOLVERS } from "./native-roots/codebuddy.js";
 import { registryAgentIcon } from "./registry-icons.js";
 
 export const ACP_FAMILY = "acp";
@@ -44,6 +45,14 @@ const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
 const launchSpecFields = experimental_acpLaunchSpecSchema.shape;
 
+const CUSTOM_AGENT_GLYPH = "Toolbox";
+
+const REGISTRY_AGENT_DIALECTS: Readonly<Record<string, string>> = {
+  "codebuddy-code": "codebuddy",
+  "grok-build": "grok",
+  workbuddy: "codebuddy",
+};
+
 export const customAcpAgentSchema = z
   .object({
     id: z.string().regex(SLUG_PATTERN),
@@ -68,7 +77,7 @@ export const customAcpAgentSchema = z
     nativeSkillRoots: launchSpecFields.nativeSkillRoots,
     permissionCli: launchSpecFields.permissionCli,
     fork: z.enum(["none", "tip", "checkpoint"]).optional(),
-    supportsManualCompaction: z.boolean().default(false),
+    supportsManualCompaction: z.boolean().optional(),
     providerUsage: z.boolean().optional(),
     permissionModes: z
       .array(z.enum(["accept-edits", "auto", "full"]))
@@ -91,26 +100,46 @@ export const customAcpAgentSchema = z
       .optional(),
     supportsServiceTier: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .transform((agent) => ({
+    ...agent,
+    supportsManualCompaction:
+      agent.supportsManualCompaction ??
+      (agent.dialect ?? REGISTRY_AGENT_DIALECTS[agent.id]) === "codebuddy",
+  }));
 export type CustomAcpAgent = z.infer<typeof customAcpAgentSchema>;
 
-const CUSTOM_AGENT_GLYPH = "Toolbox";
-
-const REGISTRY_AGENT_DIALECTS: Readonly<Record<string, string>> = {
-  "codebuddy-code": "codebuddy",
-  "grok-build": "grok",
-  workbuddy: "codebuddy",
+const CODEBUDDY_DEFAULT_SKILL_ROOTS: NonNullable<
+  AcpLaunchSpec["nativeSkillRoots"]
+> = {
+  user: [
+    { path: ".workbuddy/skills", recursive: true },
+    { path: ".workbuddy/skills-marketplace/skills", recursive: true },
+    { path: ".codebuddy/skills", recursive: true },
+    { path: ".agents/skills", recursive: true },
+  ],
+  project: [
+    { path: ".workbuddy/skills", recursive: true, ancestors: true },
+    { path: ".codebuddy/skills", recursive: true, ancestors: true },
+    { path: ".agents/skills", recursive: true, ancestors: true },
+  ],
 };
 
 export function customAcpAgentDefinition(
   agent: CustomAcpAgent,
   shipped?: AcpAgentDefinition,
 ): AcpAgentDefinition {
-  const nativeSkillRoots =
-    agent.nativeSkillRoots ?? shipped?.launch.nativeSkillRoots;
+  const providerId = formatCustomAcpProviderId(agent.id);
   const dialect = agent.dialect ?? REGISTRY_AGENT_DIALECTS[agent.id];
+  const nativeSkillRoots =
+    agent.nativeSkillRoots ??
+    shipped?.launch.nativeSkillRoots ??
+    (dialect === "codebuddy" ? CODEBUDDY_DEFAULT_SKILL_ROOTS : undefined);
+  const nativeRootsResolver =
+    shipped?.nativeRootsResolver ??
+    CODEBUDDY_NATIVE_ROOTS_RESOLVERS[providerId];
   return {
-    id: formatCustomAcpProviderId(agent.id),
+    id: providerId,
     displayName: agent.displayName,
     icon: agent.icon?.startsWith("acp-extensions/")
       ? (shipped?.icon ?? CUSTOM_AGENT_GLYPH)
@@ -138,9 +167,7 @@ export function customAcpAgentDefinition(
     },
     ...(agent.providerUsage ? { providerUsage: true } : {}),
     ...(dialect === undefined ? {} : { dialect }),
-    ...(shipped?.nativeRootsResolver === undefined
-      ? {}
-      : { nativeRootsResolver: shipped.nativeRootsResolver }),
+    ...(nativeRootsResolver === undefined ? {} : { nativeRootsResolver }),
     ...(shipped?.modelCatalogScope === "workspace" ||
     agent.dialect === "opencode"
       ? { modelCatalogScope: "workspace" as const }

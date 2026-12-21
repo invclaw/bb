@@ -4633,19 +4633,23 @@ function startCompaction(
       if (grokUsage !== undefined) {
         emitGrokContextWindow(session, grokUsage.used);
       }
+      const promptError = session.dialect.promptResultError?.(result);
       finish(
-        result.stopReason === "end_turn"
-          ? (session.compactionUpdateOutcome ??
+        promptError !== undefined
+          ? { status: "failed", error: promptError }
+          : result.stopReason === "end_turn"
+            ? (session.compactionUpdateOutcome ??
               compactionOutcomeForEndTurn(
                 session.dialect,
                 session.compactionAgentMessage,
+                result,
               ))
-          : result.stopReason === "cancelled"
-            ? { status: "interrupted" }
-            : {
-                status: "failed",
-                error: `Agent stopped compaction: ${result.stopReason}`,
-              },
+            : result.stopReason === "cancelled"
+              ? { status: "interrupted" }
+              : {
+                  status: "failed",
+                  error: `Agent stopped compaction: ${result.stopReason}`,
+                },
       );
     })
     .catch((error: unknown) => {

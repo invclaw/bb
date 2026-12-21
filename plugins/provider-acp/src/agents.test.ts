@@ -383,5 +383,62 @@ describe("acpProviderDeclaration", () => {
 
     expect(workbuddy.dialect).toBe("codebuddy");
     expect(registryCodebuddy.dialect).toBe("codebuddy");
+    expect(
+      acpProviderDeclaration(workbuddy).experimental_resolvesNativeRoots,
+    ).toBe(true);
+    expect(
+      acpProviderDeclaration(registryCodebuddy)
+        .experimental_resolvesNativeRoots,
+    ).toBe(true);
+    expect(workbuddy.launch.nativeSkillRoots).toEqual({
+      user: [
+        { path: ".workbuddy/skills", recursive: true },
+        { path: ".workbuddy/skills-marketplace/skills", recursive: true },
+        { path: ".codebuddy/skills", recursive: true },
+        { path: ".agents/skills", recursive: true },
+      ],
+      project: [
+        { path: ".workbuddy/skills", recursive: true, ancestors: true },
+        { path: ".codebuddy/skills", recursive: true, ancestors: true },
+        { path: ".agents/skills", recursive: true, ancestors: true },
+      ],
+    });
+  });
+
+  it("enables manual compaction by default for codebuddy custom agents while honoring explicit false", () => {
+    const parsed = parseCustomAcpAgents({
+      entries: [
+        {
+          id: "workbuddy",
+          displayName: "WorkBuddy",
+          command: "node",
+          args: ["codebuddy-lite-wb.mjs", "--serve", "--acp"],
+        },
+        {
+          id: "workbuddy-opt-out",
+          displayName: "WorkBuddy Opt Out",
+          command: "node",
+          dialect: "codebuddy",
+          supportsManualCompaction: false,
+        },
+      ],
+      reservedProviderIds: reserved,
+    });
+
+    expect(parsed.problems).toEqual([]);
+    const [workbuddy, optOut] = parsed.agents;
+    expect(workbuddy?.supportsManualCompaction).toBe(true);
+    expect(optOut?.supportsManualCompaction).toBe(false);
+    if (workbuddy === undefined || optOut === undefined) {
+      throw new Error("expected both agents to parse");
+    }
+    expect(
+      acpProviderDeclaration(customAcpAgentDefinition(workbuddy)).capabilities
+        .supportsManualCompaction,
+    ).toBe(true);
+    expect(
+      acpProviderDeclaration(customAcpAgentDefinition(optOut)).capabilities
+        .supportsManualCompaction,
+    ).toBe(false);
   });
 });

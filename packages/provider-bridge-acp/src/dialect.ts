@@ -3,6 +3,7 @@ import type { DeltaItemShape } from "@bb/provider-bridge-protocol";
 import { basename } from "node:path";
 import {
   presentationTitle,
+  searchPresentation,
   withTitle,
 } from "@bb/provider-bridge-protocol/bridge-kit";
 import { z } from "zod";
@@ -92,6 +93,10 @@ export interface AcpDialect {
   readonly deferBridgeTools?: boolean;
   steering?(capabilities: AcpAgentCapabilities): AcpSessionSteering | undefined;
   promptResultError?(result: unknown): string | undefined;
+  compactionOutcome?(
+    result: unknown,
+    agentMessage: string,
+  ): AcpCompactionOutcome | undefined;
 }
 
 export interface AcpNativeQuestion {
@@ -637,7 +642,12 @@ const OMP_COMPACTION_NOOP_PATTERN =
 export function compactionOutcomeForEndTurn(
   dialect: AcpDialect,
   agentMessage: string,
+  result?: unknown,
 ): AcpCompactionOutcome {
+  const dialectOutcome = dialect.compactionOutcome?.(result, agentMessage);
+  if (dialectOutcome !== undefined) {
+    return dialectOutcome;
+  }
   if (dialect.id !== "omp") {
     return { status: "completed" };
   }
@@ -998,11 +1008,233 @@ function codebuddyPromptResultError(result: unknown): string | undefined {
   return raw;
 }
 
+const codebuddyToolMetaSchema = z
+  .object({
+    "codebuddy.ai/toolName": z.string().min(1).optional(),
+    "codebuddy.ai/isSubagent": z.boolean().optional(),
+    "codebuddy.ai/subagentType": z.string().min(1).nullish(),
+    "codebuddy.ai/isBackground": z.boolean().optional(),
+    "codebuddy.ai/memberName": z.string().min(1).nullish(),
+    "codebuddy.ai/description": z.string().nullish(),
+  })
+  .passthrough();
+
+const CODEBUDDY_TOOL_KINDS: Readonly<Record<string, AcpToolKind>> = {
+  Read: "read",
+  LS: "read",
+  NotebookRead: "read",
+  Write: "edit",
+  Edit: "edit",
+  MultiEdit: "edit",
+  NotebookEdit: "edit",
+  Bash: "execute",
+  PowerShell: "execute",
+  BashOutput: "execute",
+  KillShell: "execute",
+  Glob: "search",
+  Grep: "search",
+  WebSearch: "search",
+  WebFetch: "fetch",
+  TodoWrite: "think",
+};
+
+function codebuddyToolMeta(event: AcpToolCallUpdateEvent) {
+  const parsed = codebuddyToolMetaSchema.safeParse(event["_meta"]);
+  return parsed.success ? parsed.data : undefined;
+}
+
+function codebuddyToolIdentity(
+  event: AcpToolCallUpdateEvent,
+): AcpToolIdentity | undefined {
+  const meta = codebuddyToolMeta(event);
+  const name = meta?.["codebuddy.ai/toolName"];
+  if (name === undefined) {
+    return undefined;
+  }
+  const kind = CODEBUDDY_TOOL_KINDS[name];
+  return {
+    name,
+    ...(kind === undefined ? {} : { kind }),
+  };
+}
+
+const codebuddySubagentInputSchema = z
+  .object({
+    description: z.string().optional(),
+    prompt: z.string().optional(),
+    subagent_type: z.string().optional(),
+    name: z.string().optional(),
+    run_in_background: z.boolean().optional(),
+  })
+  .passthrough();
+
+const codebuddyWebSearchInputSchema = z
+  .object({
+    query: z.string().min(1),
+  })
+  .passthrough();
+
+function codebuddyClassifyToolCall(
+  event: AcpToolCallUpdateEvent,
+): AcpClassifiedToolCall | undefined {
+  const meta = codebuddyToolMeta(event);
+  const name = meta?.["codebuddy.ai/toolName"] ?? event.name;
+
+  if (name === "AskUserQuestion") {
+    const parsed = grokAskUserQuestionInputSchema.safeParse(event.rawInput);
+    const question = parsed.success
+      ? parsed.data.questions?.[0]?.question
+      : undefined;
+    return acpToolItem(
+      event,
+      "AskUserQuestion",
+      withTitle(
+        {
+          label: {
+            pending: "Asking a question",
+            completed: "Asked a question",
+          },
+          icon: { glyph: "MessageQuestion" },
+        },
+        question === undefined ? undefined : presentationTitle(question),
+      ),
+    );
+  }
+
+  if (meta?.["codebuddy.ai/isSubagent"] === true || name === "Agent") {
+    const parsed = codebuddySubagentInputSchema.safeParse(event.rawInput);
+    const input = parsed.success ? parsed.data : undefined;
+    const memberName =
+      meta?.["codebuddy.ai/memberName"]?.trim() || input?.name?.trim();
+    const subagentType =
+      meta?.["codebuddy.ai/subagentType"]?.trim() ||
+      input?.subagent_type?.trim();
+    const description =
+      meta?.["codebuddy.ai/description"]?.trim() || input?.description?.trim();
+    const background =
+      meta?.["codebuddy.ai/isBackground"] === true ||
+      input?.run_in_background === true;
+    const label =
+      description ||
+      (memberName ? `@${memberName}` : undefined) ||
+      input?.prompt?.trim() ||
+      event.title?.trim() ||
+      "Subagent";
+    const detail =
+      memberName && subagentType
+        ? `@${memberName} · ${subagentType}`
+        : (subagentType ?? (memberName ? `@${memberName}` : undefined));
+    const shape: DeltaItemShape = {
+      type: "delegation",
+      childRef: event.toolCallId,
+      label,
+      background,
+    };
+    return {
+      item: shape,
+      presentation: delegationPresentation({
+        label,
+        ...(detail === undefined ? {} : { detail }),
+      }),
+    };
+  }
+
+  if (name === "WebSearch") {
+    const parsed = codebuddyWebSearchInputSchema.safeParse(event.rawInput);
+    if (parsed.success) {
+      return {
+        item: { type: "search", mode: "content", query: parsed.data.query },
+        presentation: searchPresentation({
+          mode: "content",
+          query: parsed.data.query,
+        }),
+      };
+    }
+  }
+
+  return undefined;
+}
+
+const codebuddySteerResultSchema = z
+  .object({
+    steered: z.boolean(),
+    ownerRequestId: z.string().min(1).optional(),
+    reason: z.string().min(1).optional(),
+  })
+  .passthrough();
+
+const CODEBUDDY_STEERING: AcpSessionSteering = {
+  takes(prompt) {
+    const text = steerText(prompt);
+    if (text.trimStart().startsWith("/")) {
+      return false;
+    }
+    return (
+      text.trim().length > 0 || prompt.some((block) => block.type === "image")
+    );
+  },
+  async send(agent, message) {
+    try {
+      const result = await agent.request(
+        "session/steer",
+        {
+          sessionId: agent.sessionId,
+          contentBlocks: message.prompt,
+        },
+        codebuddySteerResultSchema,
+      );
+      if (result.steered) {
+        return "injected";
+      }
+      return result.reason === "idle" || result.reason === "stale"
+        ? "promptRequired"
+        : "refused";
+    } catch {
+      return "refused";
+    }
+  },
+};
+
+const codebuddyCompactResultMetaSchema = z
+  .object({
+    _meta: z
+      .object({
+        compact: z
+          .object({
+            status: z.string().min(1).optional(),
+            message: z.string().min(1).optional(),
+          })
+          .passthrough()
+          .optional(),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+
+function codebuddyCompactionOutcome(
+  result: unknown,
+): AcpCompactionOutcome | undefined {
+  const parsed = codebuddyCompactResultMetaSchema.safeParse(result);
+  const compact = parsed.success ? parsed.data._meta?.compact : undefined;
+  if (compact?.status === "skipped") {
+    return {
+      status: "skipped",
+      detail: compact.message?.trim() || "Context compaction skipped",
+    };
+  }
+  return undefined;
+}
+
 export const CODEBUDDY_ACP_DIALECT: AcpDialect = {
   id: "codebuddy",
+  toolIdentity: codebuddyToolIdentity,
+  classifyToolCall: codebuddyClassifyToolCall,
   maintenance: CODEBUDDY_ACP_MAINTENANCE,
   modelSupportFromSessionModels: codebuddyModelSupportFromSessionModels,
+  steering: () => CODEBUDDY_STEERING,
   promptResultError: codebuddyPromptResultError,
+  compactionOutcome: codebuddyCompactionOutcome,
 };
 
 const BUILT_IN_DIALECTS: readonly AcpDialect[] = [
