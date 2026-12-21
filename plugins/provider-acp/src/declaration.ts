@@ -107,6 +107,9 @@ export function acpProviderDeclaration(
       ...(agent.supportsManualCompaction === true
         ? { supportsManualCompaction: true }
         : {}),
+      ...(agent.supportsSessionImport === true
+        ? { experimental_supportsSessionImport: true }
+        : {}),
       reasoningLevels:
         agent.reasoningLevels === undefined
           ? [...ACP_BASE_CAPABILITIES.reasoningLevels]
