@@ -425,7 +425,7 @@ export function listSyncCandidateThreads(
     const eligible = rows.filter(
       (row): row is typeof row & { environmentId: string } =>
         row.environmentId !== null &&
-        row.status === "idle" &&
+        (row.status === "idle" || row.status === "error") &&
         providerSet.has(row.providerId) &&
         hostSet.has(row.hostId),
     );
@@ -451,7 +451,7 @@ export function listSyncCandidateThreads(
     .where(
       and(
         isNull(threads.archivedAt),
-        eq(threads.status, "idle"),
+        inArray(threads.status, ["idle", "error"]),
         isNull(threads.deletedAt),
         isNull(projects.deletedAt),
       ),
