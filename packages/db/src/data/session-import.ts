@@ -19,6 +19,16 @@ import {
 import { queryInSqliteVariableBatches } from "./sqlite-variable-batches.js";
 import { upsertThreadTitleSearchSegments } from "./threads.js";
 
+function normalizeImportedEventItem(item: ThreadEventItem): ThreadEventItem {
+  if (item.type === "userMessage" && item.initiator === undefined) {
+    return {
+      ...item,
+      initiator: "user",
+    };
+  }
+  return item;
+}
+
 export interface ImportedThreadLookupMatch {
   threadId: string;
   projectId: string;
@@ -223,7 +233,7 @@ export function createImportedThreadWithEvents(
             type: "item/completed",
             data: {
               providerThreadId: input.providerThreadId,
-              item,
+              item: normalizeImportedEventItem(item),
             },
           });
         }
@@ -781,7 +791,7 @@ export function syncImportedThreadEvents(
                 type: "item/completed",
                 data: {
                   providerThreadId: input.providerThreadId,
-                  item,
+                  item: normalizeImportedEventItem(item),
                 },
               });
             }
@@ -833,7 +843,7 @@ export function syncImportedThreadEvents(
             type: "item/completed",
             data: {
               providerThreadId: input.providerThreadId,
-              item,
+              item: normalizeImportedEventItem(item),
             },
           });
         }
