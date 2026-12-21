@@ -362,4 +362,26 @@ describe("acpProviderDeclaration", () => {
       false,
     );
   });
+
+  it("defaults codebuddy-code and workbuddy custom agents to the codebuddy dialect", () => {
+    const workbuddy = customAcpAgentDefinition({
+      id: "workbuddy",
+      displayName: "WorkBuddy",
+      command: "node",
+      args: ["codebuddy-lite-wb.mjs", "--serve", "--acp"],
+      env: {},
+      supportsManualCompaction: false,
+    });
+    const registryCodebuddy = customAcpAgentDefinition({
+      id: "codebuddy-code",
+      displayName: "CodeBuddy Code",
+      command: "npx",
+      args: ["-y", "@tencent-ai/codebuddy-code", "--acp"],
+      env: {},
+      supportsManualCompaction: false,
+    });
+
+    expect(workbuddy.dialect).toBe("codebuddy");
+    expect(registryCodebuddy.dialect).toBe("codebuddy");
+  });
 });

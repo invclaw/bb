@@ -13,6 +13,7 @@ import {
 } from "./src/configured-agents.js";
 import { acpHostContract } from "./src/contract.js";
 import { acpProviderDeclaration } from "./src/declaration.js";
+import { registerAcpAuthService } from "./src/auth-service.js";
 import { applyAcpAgentProbe } from "./src/probe-capabilities.js";
 import { registerAcpRegistry } from "./src/registry-service.js";
 import {
@@ -267,8 +268,18 @@ export default async function acpProvidersPlugin(
     reconcile(desiredAgents());
   }
 
+  const { loginCommand } = registerAcpAuthService({
+    bb,
+    host,
+    getAgent: async (providerId) => {
+      await pending;
+      return agents.get(providerId);
+    },
+  });
+
   registerAcpRegistry({
     bb,
+    loginCommand,
     readCustomAgents: async () => (await settings.get()).customAgents,
     writeCustomAgents: async (value) => {
       await settings.experimental_set({ customAgents: value });

@@ -24,6 +24,37 @@ runs `npx -y <package>` or `uvx <package>` on the thread's host, so the host
 needs Node.js or uv. The list is cached for six hours; when the registry cannot
 be reached the saved copy is shown with the reason.
 
+Agents that advertise ACP sign-in methods — WorkBuddy and CodeBuddy Code, which
+use the `codebuddy` dialect — can be signed in without leaving bb. When the
+agent reports `unauthenticated`, a banner above the composer offers Sign in;
+bb opens the sign-in page in a pop-up it manages, closes the pop-up once the
+agent confirms the session, and refreshes the provider state. If the pop-up
+cannot be created (for example a strict pop-up blocker), the page opens in the
+system browser instead and bb still picks up the completed sign-in. The same
+flow is available from the terminal:
+
+```sh
+bb acp login acp-workbuddy --method iOA
+```
+
+On a headless machine (for example over SSH), pass `--no-wait` to print the
+sign-in URL and session id immediately, open the URL in a local browser, and
+then wait for completion with `--session <id>`:
+
+```sh
+bb acp login acp-workbuddy --method iOA --no-wait
+bb acp login acp-workbuddy --session <session-id>
+```
+
+Without `--method`, `bb acp login` lists the methods the agent advertises when
+there is more than one. Sign-in writes credentials onto the machine that runs
+the agent, so it always targets one specific machine: `--machine <id-or-name>`
+selects it. Without `--machine`, bb uses the single connected machine and
+refuses to guess when several are connected, because credentials written on one
+machine do not apply to another. A thread whose turn failed with an
+authentication error rebuilds its agent session before the next message, so
+signing in is enough — the thread does not need to be recreated.
+
 To hide a detected ACP agent, use `bb provider disable acp-opencode`, or Disable
 on Settings → Providers. Restore it with `bb provider enable acp-opencode`.
 This leaves other ACP agents and the host CLI intact. `bb provider list --all`

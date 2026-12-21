@@ -45,10 +45,11 @@ function getMacosTrafficLightPosition(zoomFactor: number) {
 
 interface DesktopWindowOpenDetails {
   url: string;
+  frameName: string;
 }
 
 interface DesktopWindowOpenHandlerResult {
-  action: "deny";
+  action: "deny" | "allow";
 }
 
 export type DesktopWindowOpenHandler = (
@@ -450,6 +451,9 @@ export function createDesktopWindowFactory(
         applyZoomFactor(browserWindow);
       });
       browserWindow.webContents.setWindowOpenHandler((details) => {
+        if (details.frameName === "bb-acp-auth") {
+          return { action: "allow" };
+        }
         const url = resolveDesktopExternalUrl(details.url);
         if (url !== null) {
           args.openExternalUrl({ url });

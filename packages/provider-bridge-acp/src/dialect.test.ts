@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AGY_ACP_DIALECT,
+  CODEBUDDY_ACP_DIALECT,
   GENERIC_ACP_DIALECT,
   GROK_ACP_DIALECT,
   OMP_ACP_DIALECT,
@@ -436,6 +437,109 @@ describe("grok session context _meta", () => {
     ).toEqual({ used: 12 });
     expect(
       grokContextUsageFromPromptResult({ stopReason: "end_turn" }),
+    ).toBeUndefined();
+  });
+});
+
+describe("CODEBUDDY_ACP_DIALECT", () => {
+  it("resolves from explicit dialect id or CodeBuddy CLI command names", () => {
+    expect(resolveAcpDialect({ dialectId: "codebuddy", command: "node" })).toBe(
+      CODEBUDDY_ACP_DIALECT,
+    );
+    expect(resolveAcpDialect({ command: "/usr/local/bin/codebuddy" })).toBe(
+      CODEBUDDY_ACP_DIALECT,
+    );
+    expect(resolveAcpDialect({ command: "codebuddy-code" })).toBe(
+      CODEBUDDY_ACP_DIALECT,
+    );
+    expect(resolveAcpDialect({ command: "cbc" })).toBe(CODEBUDDY_ACP_DIALECT);
+  });
+
+  it("reads per-model reasoning efforts from session/new availableModels _meta", () => {
+    const support = CODEBUDDY_ACP_DIALECT.modelSupportFromSessionModels?.({
+      availableModels: [
+        {
+          modelId: "hy3-preview-ioa",
+          _meta: {
+            supportsReasoning: true,
+            effortOptions: [
+              { value: "low", name: "Low" },
+              { value: "medium", name: "Medium" },
+              { value: "high", name: "High" },
+              { value: "xhigh", name: "X-High" },
+            ],
+          },
+        },
+        {
+          modelId: "custom-local:hy4",
+          _meta: {
+            supportsReasoning: true,
+            effortOptions: [{ value: "max", name: "Max" }],
+          },
+        },
+        {
+          modelId: "fast-no-thinking",
+          _meta: { supportsReasoning: false },
+        },
+      ],
+    });
+
+    expect(support?.get("hy3-preview-ioa")).toEqual({
+      reasoningDiscovery: "known",
+      defaultReasoningEffort: "medium",
+      supportedReasoningEfforts: [
+        { reasoningEffort: "low", label: "Low", description: "Low" },
+        { reasoningEffort: "medium", label: "Medium", description: "Medium" },
+        { reasoningEffort: "high", label: "High", description: "High" },
+        { reasoningEffort: "xhigh", label: "X-High", description: "X-High" },
+      ],
+      supportedServiceTiers: [],
+    });
+    expect(support?.get("custom-local:hy4")).toEqual({
+      reasoningDiscovery: "known",
+      defaultReasoningEffort: "max",
+      supportedReasoningEfforts: [
+        { reasoningEffort: "max", label: "Max", description: "Max" },
+      ],
+      supportedServiceTiers: [],
+    });
+    expect(support?.get("fast-no-thinking")).toEqual({
+      reasoningDiscovery: "known",
+      defaultReasoningEffort: "medium",
+      supportedReasoningEfforts: [],
+      supportedServiceTiers: [],
+    });
+  });
+
+  it("extracts actionable error text from codebuddy.ai/errorMessage on refusal", () => {
+    expect(
+      CODEBUDDY_ACP_DIALECT.promptResultError?.({
+        stopReason: "refusal",
+        _meta: {
+          "codebuddy.ai/errorMessage": JSON.stringify({
+            code: -32000,
+            message: "Authentication required",
+            data: {
+              details:
+                "Authentication required. Please use /login command to sign in to your account",
+              category: "auth",
+            },
+          }),
+        },
+      }),
+    ).toBe(
+      "Authentication required. Please use /login command to sign in to your account",
+    );
+    expect(
+      CODEBUDDY_ACP_DIALECT.promptResultError?.({
+        stopReason: "refusal",
+        _meta: {
+          "codebuddy.ai/errorMessage": "Upstream quota exceeded",
+        },
+      }),
+    ).toBe("Upstream quota exceeded");
+    expect(
+      CODEBUDDY_ACP_DIALECT.promptResultError?.({ stopReason: "end_turn" }),
     ).toBeUndefined();
   });
 });

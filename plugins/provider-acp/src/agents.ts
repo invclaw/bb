@@ -97,7 +97,9 @@ export type CustomAcpAgent = z.infer<typeof customAcpAgentSchema>;
 const CUSTOM_AGENT_GLYPH = "Toolbox";
 
 const REGISTRY_AGENT_DIALECTS: Readonly<Record<string, string>> = {
+  "codebuddy-code": "codebuddy",
   "grok-build": "grok",
+  workbuddy: "codebuddy",
 };
 
 export function customAcpAgentDefinition(

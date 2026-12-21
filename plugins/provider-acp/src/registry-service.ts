@@ -92,6 +92,7 @@ interface AcpRegistryServiceDeps {
   readCustomAgents(): Promise<string>;
   writeCustomAgents(value: string): Promise<void>;
   reservedProviderIds(): Promise<ReadonlySet<string>>;
+  loginCommand?: ReturnType<typeof cliCommand>;
 }
 
 function errorMessage(error: unknown): string {
@@ -317,6 +318,9 @@ export function registerAcpRegistry(deps: AcpRegistryServiceDeps): void {
             );
           },
         }),
+        ...(deps.loginCommand === undefined
+          ? {}
+          : { login: deps.loginCommand }),
       },
     }),
   );

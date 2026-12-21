@@ -880,7 +880,7 @@ describe("desktop window factory", () => {
       "javascript:alert(1)",
       "file:///System/Applications/Chess.app",
       "http://127.0.0.1:38886/threads/thr_1",
-    ].map((url) => handler({ url }));
+    ].map((url) => handler({ url, frameName: "" }));
 
     expect(createdWindows).toHaveLength(1);
     expect(openedExternalUrls).toEqual([
@@ -890,5 +890,41 @@ describe("desktop window factory", () => {
     expect(new Set(results.map((result) => result.action))).toEqual(
       new Set(["deny"]),
     );
+  });
+
+  it("allows only the ACP sign-in pop-up by frame name", async () => {
+    const openedExternalUrls: string[] = [];
+    const { createdWindows, factory } = await createFactoryHarness({
+      openExternalUrl({ url }) {
+        openedExternalUrls.push(url);
+      },
+    });
+
+    await factory.createWindow({
+      initialUrl: "http://127.0.0.1:38886",
+      stateKey: null,
+    });
+    const browserWindow = createdWindows[0];
+    if (!browserWindow) {
+      throw new Error("Expected desktop window");
+    }
+    const handler = browserWindow.webContents.windowOpenHandler;
+    if (!handler) {
+      throw new Error("Expected window open handler");
+    }
+
+    expect(handler({ url: "about:blank", frameName: "bb-acp-auth" })).toEqual({
+      action: "allow",
+    });
+    expect(
+      handler({ url: "https://example.com", frameName: "bb-acp-auth" }),
+    ).toEqual({ action: "allow" });
+    expect(handler({ url: "about:blank", frameName: "other" })).toEqual({
+      action: "deny",
+    });
+    expect(handler({ url: "about:blank", frameName: "" })).toEqual({
+      action: "deny",
+    });
+    expect(openedExternalUrls).toEqual([]);
   });
 });

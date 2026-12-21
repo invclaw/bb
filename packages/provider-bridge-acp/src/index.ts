@@ -14,6 +14,23 @@ export type {
 export { acpAgentProbeSchema, probeAcpAgent } from "./probe.js";
 export type { AcpAgentProbe, AcpAgentProbeRequest } from "./probe.js";
 
+export {
+  acpAgentAuthInspectResultSchema,
+  acpAgentAuthStatusSchema,
+  acpAuthMethodInfoSchema,
+  cancelAcpAgentAuth,
+  inspectAcpAgentAuth,
+  pollAcpAgentAuth,
+  startAcpAgentAuth,
+} from "./auth.js";
+export type {
+  AcpAgentAuthInspectRequest,
+  AcpAgentAuthInspectResult,
+  AcpAgentAuthStartRequest,
+  AcpAgentAuthStatus,
+  AcpAuthMethodInfo,
+} from "./auth.js";
+
 export { acpLaunchSpecSchema, type AcpLaunchSpec } from "./launch-spec.js";
 
 export type { AcpClassifiedToolCall } from "./tool-classification.js";

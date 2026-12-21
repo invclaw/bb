@@ -11,6 +11,7 @@ import {
   type AcpNativeModelSupport,
 } from "./bridge/model-catalog.js";
 import {
+  CODEBUDDY_ACP_MAINTENANCE,
   GROK_ACP_MAINTENANCE,
   type AcpMaintenanceDialect,
 } from "./bridge/provider-maintenance.js";
@@ -90,6 +91,7 @@ export interface AcpDialect {
   ): Record<string, unknown> | undefined;
   readonly deferBridgeTools?: boolean;
   steering?(capabilities: AcpAgentCapabilities): AcpSessionSteering | undefined;
+  promptResultError?(result: unknown): string | undefined;
 }
 
 export interface AcpNativeQuestion {
@@ -872,8 +874,140 @@ export const DEVIN_ACP_DIALECT: AcpDialect = {
   concurrentPrompts: { midTurnPrompts: true, textOnly: true },
 };
 
+const codebuddyEffortOptionSchema = z
+  .object({
+    value: z.string().min(1),
+    name: z.string().nullish(),
+    description: z.string().nullish(),
+  })
+  .passthrough();
+
+const codebuddyModelMetaSchema = z
+  .object({
+    supportsReasoning: z.boolean().nullish(),
+    effortOptions: z.array(codebuddyEffortOptionSchema).nullish(),
+  })
+  .passthrough();
+
+const codebuddySessionModelsSchema = z
+  .object({
+    availableModels: z.array(
+      z
+        .object({
+          modelId: z.string().min(1),
+          _meta: codebuddyModelMetaSchema.nullish(),
+        })
+        .passthrough(),
+    ),
+  })
+  .passthrough();
+
+function codebuddyModelSupportFromSessionModels(
+  models: unknown,
+): ReadonlyMap<string, AcpNativeModelSupport> {
+  const parsed = codebuddySessionModelsSchema.safeParse(models);
+  const supportByModel = new Map<string, AcpNativeModelSupport>();
+  if (!parsed.success) {
+    return supportByModel;
+  }
+  for (const model of parsed.data.availableModels) {
+    const meta = model._meta;
+    if (meta === null || meta === undefined) {
+      continue;
+    }
+    if (meta.supportsReasoning === false) {
+      supportByModel.set(model.modelId, {
+        ...buildAcpNativeReasoningSupport({
+          id: "thought_level",
+          category: "thought_level",
+          type: "select",
+          options: [],
+        }),
+        supportedServiceTiers: [],
+      });
+      continue;
+    }
+    const efforts = meta.effortOptions;
+    if (!efforts || efforts.length === 0) {
+      continue;
+    }
+    const currentValue =
+      efforts.find((effort) => effort.value === "medium")?.value ??
+      efforts[0]?.value;
+    supportByModel.set(model.modelId, {
+      ...buildAcpNativeReasoningSupport({
+        id: "thought_level",
+        category: "thought_level",
+        type: "select",
+        ...(currentValue === undefined ? {} : { currentValue }),
+        options: efforts.map((effort) => ({
+          value: effort.value,
+          ...(effort.name ? { name: effort.name } : {}),
+          ...(effort.description ? { description: effort.description } : {}),
+        })),
+      }),
+      supportedServiceTiers: [],
+    });
+  }
+  return supportByModel;
+}
+
+const codebuddyPromptErrorMetaSchema = z
+  .object({
+    _meta: z
+      .object({
+        "codebuddy.ai/errorMessage": z.string().min(1).optional(),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+
+const codebuddyErrorPayloadSchema = z
+  .object({
+    message: z.string().min(1).optional(),
+    data: z
+      .object({
+        details: z.string().min(1).optional(),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+
+function codebuddyPromptResultError(result: unknown): string | undefined {
+  const parsed = codebuddyPromptErrorMetaSchema.safeParse(result);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const raw = parsed.data._meta?.["codebuddy.ai/errorMessage"]?.trim();
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    const payload = codebuddyErrorPayloadSchema.safeParse(JSON.parse(raw));
+    if (payload.success) {
+      const details = payload.data.data?.details?.trim();
+      if (details) return details;
+      const message = payload.data.message?.trim();
+      if (message) return message;
+    }
+  } catch {
+    return raw;
+  }
+  return raw;
+}
+
+export const CODEBUDDY_ACP_DIALECT: AcpDialect = {
+  id: "codebuddy",
+  maintenance: CODEBUDDY_ACP_MAINTENANCE,
+  modelSupportFromSessionModels: codebuddyModelSupportFromSessionModels,
+  promptResultError: codebuddyPromptResultError,
+};
+
 const BUILT_IN_DIALECTS: readonly AcpDialect[] = [
   GENERIC_ACP_DIALECT,
+  CODEBUDDY_ACP_DIALECT,
   DEVIN_ACP_DIALECT,
   GROK_ACP_DIALECT,
   OMP_ACP_DIALECT,
@@ -899,6 +1033,9 @@ export function registerAcpDialect(dialect: AcpDialect): void {
 }
 
 const DIALECT_IDS_BY_COMMAND: Readonly<Record<string, string>> = {
+  cbc: CODEBUDDY_ACP_DIALECT.id,
+  codebuddy: CODEBUDDY_ACP_DIALECT.id,
+  "codebuddy-code": CODEBUDDY_ACP_DIALECT.id,
   devin: DEVIN_ACP_DIALECT.id,
   "bb-agy": AGY_ACP_DIALECT.id,
   fx: FX_ACP_DIALECT.id,

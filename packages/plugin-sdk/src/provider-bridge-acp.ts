@@ -108,6 +108,23 @@ export type {
   AcpAgentProbeRequest,
 } from "@bb/provider-bridge-acp";
 
+export {
+  acpAgentAuthInspectResultSchema as experimental_acpAgentAuthInspectResultSchema,
+  acpAgentAuthStatusSchema as experimental_acpAgentAuthStatusSchema,
+  acpAuthMethodInfoSchema as experimental_acpAuthMethodInfoSchema,
+  cancelAcpAgentAuth as experimental_cancelAcpAgentAuth,
+  inspectAcpAgentAuth as experimental_inspectAcpAgentAuth,
+  pollAcpAgentAuth as experimental_pollAcpAgentAuth,
+  startAcpAgentAuth as experimental_startAcpAgentAuth,
+} from "@bb/provider-bridge-acp";
+export type {
+  AcpAgentAuthInspectRequest,
+  AcpAgentAuthInspectResult,
+  AcpAgentAuthStartRequest,
+  AcpAgentAuthStatus,
+  AcpAuthMethodInfo,
+} from "@bb/provider-bridge-acp";
+
 export { acpLaunchSpecSchema as experimental_acpLaunchSpecSchema } from "@bb/provider-bridge-acp";
 export type { AcpLaunchSpec } from "@bb/provider-bridge-acp";
 /**

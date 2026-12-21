@@ -4,6 +4,7 @@ import { visibleQueuedMessages } from "@/lib/queued-system-notice";
 import { useQueuedMessagesExpanded } from "@/components/promptbox/banner/queued-messages-expanded";
 import type { MachineRemovalStatus } from "@/lib/machine-removal-display";
 import { ThreadMachineStatus } from "@/components/promptbox/banner/ThreadMachineStatus";
+import { ProviderAuthBanner } from "@/components/promptbox/banner/ProviderAuthBanner";
 import {
   useCallback,
   useEffect,
@@ -2302,6 +2303,37 @@ export function ThreadDetailPromptArea({
         environmentGoneStatus === null ? (
           <ThreadMachineStatus hostId={environmentHostId} />
         ) : null}
+        {environmentHostId &&
+        thread.archivedAt === null &&
+        environmentGoneStatus === null ? (
+          <ProviderAuthBanner
+            providerId={selectedProviderId}
+            displayName={
+              providers.find((provider) => provider.id === selectedProviderId)
+                ?.displayName ??
+              providerOptions.find(
+                (option) => option.value === selectedProviderId,
+              )?.label ??
+              selectedProviderId
+            }
+            pluginId={
+              providers.find((provider) => provider.id === selectedProviderId)
+                ?.pluginId ??
+              providerOptions.find(
+                (option) => option.value === selectedProviderId,
+              )?.pluginId
+            }
+            family={
+              providers.find((provider) => provider.id === selectedProviderId)
+                ?.family
+            }
+            supportsHealth={
+              providers.find((provider) => provider.id === selectedProviderId)
+                ?.maintenance.health
+            }
+            hostId={environmentHostId}
+          />
+        ) : null}
         <ThreadChildThreadsBanner
           key={childThreadsBannerKey}
           childThreads={
@@ -2393,6 +2425,9 @@ export function ThreadDetailPromptArea({
       contextBannerKey,
       isChildThreadsExpanded,
       environmentHostId,
+      selectedProviderId,
+      providers,
+      providerOptions,
       expandedBannerSegment,
       contextEnvironmentId,
       thread.projectId,
