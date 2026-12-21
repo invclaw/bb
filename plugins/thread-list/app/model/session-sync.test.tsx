@@ -110,6 +110,17 @@ describe("sidebar session sync button", () => {
       name: /Sync new messages for Cloning And Inspecting Bb Repository/i,
     });
     expect(syncButton.textContent).toContain("Sync");
+    const syncRowContent = syncButton.closest(
+      "[style*='--bb-sidebar-hover-actions-inset']",
+    );
+    expect(
+      syncRowContent?.classList.contains(
+        "pr-(--bb-sidebar-hover-actions-inset)",
+      ),
+    ).toBe(true);
+    expect(
+      syncRowContent?.classList.contains("bb-sidebar-hover-actions-inset"),
+    ).toBe(false);
     expect(
       screen.queryByRole("button", {
         name: /Sync new messages for Already Up To Date/i,
