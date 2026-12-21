@@ -220,3 +220,27 @@ db.close();`,
   const capturedArgs = JSON.parse(readFileSync(capturedArgsFile, "utf8"));
   expect(capturedArgs.slice(0, 2)).toEqual(["--app_data_dir", "antigravity"]);
 });
+
+test("resumes cleanly closed WAL-mode conversations when -shm and -wal sidecars are absent", async () => {
+  const { agent, dir, history } = fixture();
+  const db = new Database(history);
+  db.run("PRAGMA journal_mode=WAL");
+  db.run(
+    "CREATE TABLE steps (idx INTEGER, step_type INTEGER, status INTEGER, step_payload BLOB, error_details BLOB, permissions BLOB, task_details BLOB)",
+  );
+  db.run(
+    "INSERT INTO steps (idx,step_type,status,step_payload) VALUES (0,14,3,?)",
+    [
+      StepPayload.encode(
+        StepPayload.create({ userPrompt: { text: "wal-idle-marker" } }),
+      ).finish(),
+    ],
+  );
+  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+  db.close();
+  rmSync(`${history}-shm`, { force: true });
+  rmSync(`${history}-wal`, { force: true });
+
+  await agent().resumeSession({ sessionId, cwd: dir }, client);
+  await agent().loadSession({ sessionId, cwd: dir }, client);
+});

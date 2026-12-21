@@ -1,7 +1,9 @@
-import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { client, ndJsonStream, RequestError } from "@agentclientprotocol/sdk";
-import { conversationDbPath } from "../conversation/database";
+import {
+  conversationDbPath,
+  openReadonlyConversationDb,
+} from "../conversation/database";
 import {
   AGY_CHECKPOINT_KEY,
   AGY_FULL_SUPPORT_BASELINE,
@@ -57,7 +59,7 @@ export function forkCapability(version: string) {
 }
 
 export function forkLastStep(dir: string, id: string) {
-  const db = new Database(conversationDbPath(dir, id), { readonly: true });
+  const db = openReadonlyConversationDb(conversationDbPath(dir, id));
   try {
     const row = db
       .query<{ idx: number }, []>(
@@ -80,8 +82,8 @@ export function assertForkCheckpointBoundary(
   const sourceFile = conversationDbPath(dir, sourceId);
   const forkedFile = conversationDbPath(dir, forkedId);
   if (!existsSync(sourceFile) || !existsSync(forkedFile)) return;
-  const sourceDb = new Database(sourceFile, { readonly: true });
-  const forkedDb = new Database(forkedFile, { readonly: true });
+  const sourceDb = openReadonlyConversationDb(sourceFile);
+  const forkedDb = openReadonlyConversationDb(forkedFile);
   try {
     const sourceCounts = sourceDb
       .query<
@@ -127,7 +129,7 @@ export function turnCheckpoint(
 ) {
   const file = conversationDbPath(dir, id);
   if (!existsSync(file)) return;
-  const db = new Database(file, { readonly: true });
+  const db = openReadonlyConversationDb(file);
   try {
     const row = db
       .query<

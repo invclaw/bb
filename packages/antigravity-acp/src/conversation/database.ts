@@ -1,6 +1,7 @@
 import { Database, type Statement } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { StepPayload } from "../gen/steps";
 import type { StepRow } from "../types";
 import {
@@ -60,13 +61,54 @@ export function conversationDbPath(dir: string, id: string): string {
   return path.join(dir, `${id}.db`);
 }
 
+function probeDatabase(db: Database): Database {
+  try {
+    db.query("SELECT 1 FROM sqlite_master LIMIT 1").get();
+    return db;
+  } catch (err) {
+    try {
+      db.close();
+    } catch {}
+    throw err;
+  }
+}
+
+export function openReadonlyConversationDb(file: string): Database {
+  try {
+    return probeDatabase(new Database(file, { readonly: true }));
+  } catch (readonlyErr) {
+    const wal = fs.statSync(`${file}-wal`, { throwIfNoEntry: false });
+    if (!wal || wal.size === 0) {
+      return probeDatabase(
+        new Database(`${pathToFileURL(file).href}?immutable=1`, {
+          readonly: true,
+        }),
+      );
+    }
+    try {
+      const db = new Database(file, { create: false });
+      try {
+        db.run("PRAGMA query_only = ON");
+      } catch (pragmaErr) {
+        try {
+          db.close();
+        } catch {}
+        throw pragmaErr;
+      }
+      return probeDatabase(db);
+    } catch {
+      throw readonlyErr;
+    }
+  }
+}
+
 export function verifyHistory(dir: string, id: string): number {
   if (!/^[a-zA-Z0-9_-]+$/.test(id))
     throw new Error("Invalid AGY history identity");
   const file = conversationDbPath(dir, id);
   if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile())
     throw new Error("Missing AGY history on this host");
-  const db = new Database(file, { readonly: true });
+  const db = openReadonlyConversationDb(file);
   try {
     const row = db
       .query<{ last: number; payload: Uint8Array }, []>(
@@ -109,8 +151,9 @@ export class ConversationDb {
     const dbPath = conversationDbPath(dir, id);
     if (!fs.existsSync(dbPath)) return null;
 
+    let db: Database | undefined;
     try {
-      const db = new Database(dbPath, { readonly: true });
+      db = new Database(dbPath, { readonly: true });
       const hasSteps = db
         .query(
           "SELECT COUNT(*) > 0 AS present FROM sqlite_master WHERE type='table' AND name='steps'",
@@ -125,6 +168,37 @@ export class ConversationDb {
       }
       return new ConversationDb(db, db.query(SELECT_ROWS));
     } catch {
+      try {
+        db?.close();
+      } catch {}
+      return null;
+    }
+  }
+
+  static openSnapshot(dir: string, id: string): ConversationDb | null {
+    const dbPath = conversationDbPath(dir, id);
+    if (!fs.existsSync(dbPath)) return null;
+
+    let db: Database | undefined;
+    try {
+      db = openReadonlyConversationDb(dbPath);
+      const hasSteps = db
+        .query(
+          "SELECT COUNT(*) > 0 AS present FROM sqlite_master WHERE type='table' AND name='steps'",
+        )
+        .get() as { present: number } | undefined;
+      if (!hasSteps?.present) {
+        db.close();
+        console.error(
+          `[agy-acp] WARN: steps table not found in ${id}.db — schema changed?`,
+        );
+        return null;
+      }
+      return new ConversationDb(db, db.query(SELECT_ROWS));
+    } catch {
+      try {
+        db?.close();
+      } catch {}
       return null;
     }
   }
@@ -154,7 +228,7 @@ export function readRows(
   id: string,
   afterStepIdx: number,
 ): StepRow[] | null {
-  const conn = ConversationDb.open(dir, id);
+  const conn = ConversationDb.openSnapshot(dir, id);
   if (!conn) return null;
   try {
     return conn.readAfter(afterStepIdx);
@@ -164,7 +238,7 @@ export function readRows(
 }
 
 export function latestStepIdx(dir: string, id: string): number | null {
-  const conn = ConversationDb.open(dir, id);
+  const conn = ConversationDb.openSnapshot(dir, id);
   if (!conn) return null;
   try {
     return conn.nextStepIndex() - 1;

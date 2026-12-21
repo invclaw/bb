@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -54,6 +54,7 @@ import {
   STATE_DIR,
   THOUGHT_LEVEL_CONFIG_ID,
 } from "../constants";
+import { openReadonlyConversationDb } from "../conversation/database";
 import { ReplayCache } from "../conversation/replay";
 import { SessionStore } from "../store/sessionStore";
 import { newSession, type Session } from "../types/session";
@@ -1261,7 +1262,7 @@ function readObservedModelFromConversationDb(
   if (!fs.existsSync(dbPath)) return null;
   let db: Database | undefined;
   try {
-    db = new Database(dbPath, { readonly: true });
+    db = openReadonlyConversationDb(dbPath);
     const row = db
       .query(
         "SELECT metadata FROM steps WHERE step_type = 15 AND metadata IS NOT NULL ORDER BY idx DESC LIMIT 1",
