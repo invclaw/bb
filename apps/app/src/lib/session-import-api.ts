@@ -2,12 +2,18 @@ import {
   sessionImportCommitResponseSchema,
   sessionImportProvidersResponseSchema,
   sessionImportSessionsResponseSchema,
+  sessionImportSyncResponseSchema,
+  sessionImportSyncStatusResponseSchema,
   type SessionImportCommitRequest,
   type SessionImportCommitResponse,
   type SessionImportProvidersRequest,
   type SessionImportProvidersResponse,
   type SessionImportSessionsRequest,
   type SessionImportSessionsResponse,
+  type SessionImportSyncRequest,
+  type SessionImportSyncResponse,
+  type SessionImportSyncStatusRequest,
+  type SessionImportSyncStatusResponse,
 } from "@bb/server-contract";
 import { sdk } from "./sdk";
 
@@ -42,4 +48,26 @@ export async function commitSessionImport(
     ...(signal !== undefined ? { signal } : {}),
   });
   return sessionImportCommitResponseSchema.parse(result);
+}
+
+export async function fetchSessionImportSyncStatus(
+  input: SessionImportSyncStatusRequest = {},
+  signal?: AbortSignal,
+): Promise<SessionImportSyncStatusResponse> {
+  const result = await sdk.experimental_sessionImport.syncStatus({
+    ...input,
+    ...(signal !== undefined ? { signal } : {}),
+  });
+  return sessionImportSyncStatusResponseSchema.parse(result);
+}
+
+export async function syncSessionImportThread(
+  input: SessionImportSyncRequest,
+  signal?: AbortSignal,
+): Promise<SessionImportSyncResponse> {
+  const result = await sdk.experimental_sessionImport.sync({
+    ...input,
+    ...(signal !== undefined ? { signal } : {}),
+  });
+  return sessionImportSyncResponseSchema.parse(result);
 }

@@ -5,6 +5,10 @@ import type {
   SessionImportProvidersResponse,
   SessionImportSessionsRequest,
   SessionImportSessionsResponse,
+  SessionImportSyncRequest,
+  SessionImportSyncResponse,
+  SessionImportSyncStatusRequest,
+  SessionImportSyncStatusResponse,
 } from "@bb/server-contract";
 import { signalRequestArgs, type CreateSdkAreaArgs } from "./common.js";
 
@@ -30,6 +34,20 @@ export type ExperimentalSessionImportCommitArgs = SessionImportCommitRequest & {
 
 export type ExperimentalSessionImportCommitResult = SessionImportCommitResponse;
 
+export type ExperimentalSessionImportSyncStatusArgs =
+  SessionImportSyncStatusRequest & {
+    signal?: AbortSignal;
+  };
+
+export type ExperimentalSessionImportSyncStatusResult =
+  SessionImportSyncStatusResponse;
+
+export type ExperimentalSessionImportSyncArgs = SessionImportSyncRequest & {
+  signal?: AbortSignal;
+};
+
+export type ExperimentalSessionImportSyncResult = SessionImportSyncResponse;
+
 export interface ExperimentalSessionImportArea {
   providers(
     args?: ExperimentalSessionImportProvidersArgs,
@@ -40,6 +58,12 @@ export interface ExperimentalSessionImportArea {
   commit(
     args: ExperimentalSessionImportCommitArgs,
   ): Promise<ExperimentalSessionImportCommitResult>;
+  syncStatus(
+    args?: ExperimentalSessionImportSyncStatusArgs,
+  ): Promise<ExperimentalSessionImportSyncStatusResult>;
+  sync(
+    args: ExperimentalSessionImportSyncArgs,
+  ): Promise<ExperimentalSessionImportSyncResult>;
 }
 
 export function createSessionImportArea({
@@ -68,6 +92,24 @@ export function createSessionImportArea({
       const { signal, ...body } = input;
       return transport.readJson(
         transport.api.v1["session-import"].import.$post(
+          { json: body },
+          ...signalRequestArgs(signal),
+        ),
+      );
+    },
+    async syncStatus(input = {}) {
+      const { signal, ...body } = input;
+      return transport.readJson(
+        transport.api.v1["session-import"]["sync-status"].$post(
+          { json: body },
+          ...signalRequestArgs(signal),
+        ),
+      );
+    },
+    async sync(input) {
+      const { signal, ...body } = input;
+      return transport.readJson(
+        transport.api.v1["session-import"].sync.$post(
           { json: body },
           ...signalRequestArgs(signal),
         ),

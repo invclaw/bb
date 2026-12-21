@@ -331,7 +331,12 @@ type ExpectedPluginInstallJobsKey = "cancel" | "get" | "list";
 
 type ExpectedExperimentalPromptHistoryKey = "list";
 
-type ExpectedExperimentalSessionImportKey = "providers" | "sessions" | "commit";
+type ExpectedExperimentalSessionImportKey =
+  | "providers"
+  | "sessions"
+  | "commit"
+  | "syncStatus"
+  | "sync";
 
 type ExpectedProjectsKey =
   | "machineEnvironment"

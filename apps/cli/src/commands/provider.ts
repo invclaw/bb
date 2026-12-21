@@ -443,6 +443,38 @@ function registerProviderImportCommands(
         }
       }),
     );
+
+  importCmd
+    .command("sync <threadId>")
+    .description(
+      "Incrementally sync new messages from the native agent session into an existing bb thread",
+    )
+    .option("--json", "Print machine-readable JSON output")
+    .action(
+      action(async (threadId: string, opts: { json?: boolean }) => {
+        const sdk = createCliBbSdk(getUrl());
+        const result = await sdk.experimental_sessionImport.sync({ threadId });
+        if (outputJson(opts, result)) return;
+        if (result.upToDate) {
+          console.log(`Thread ${result.threadId} is already up to date.`);
+          return;
+        }
+        const parts: string[] = [];
+        if (result.addedTurns > 0) {
+          parts.push(
+            `${result.addedTurns} new turn${result.addedTurns === 1 ? "" : "s"}`,
+          );
+        }
+        if (result.addedItems > 0 && result.addedTurns === 0) {
+          parts.push(
+            `${result.addedItems} new item${result.addedItems === 1 ? "" : "s"}`,
+          );
+        }
+        const summary =
+          parts.length > 0 ? parts.join(", ") : "updated metadata";
+        console.log(`Synced ${result.threadId}: ${summary}.`);
+      }),
+    );
 }
 
 function printImportProvidersTable(

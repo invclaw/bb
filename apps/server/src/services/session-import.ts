@@ -6,8 +6,12 @@ import {
   findOrCreateProjectByLocalPathSource,
   findProjectEnvironmentByHostPath,
   getPublicProjectByLocalPathSource,
+  getThreadSyncCandidate,
   listPublicHosts,
+  listSyncCandidateThreads,
+  syncImportedThreadEvents,
   type ImportedTurnRecord,
+  type SyncCandidateThread,
 } from "@bb/db";
 import {
   canonicalizeHostPath,
@@ -29,6 +33,11 @@ import {
   type SessionImportProvidersResponse,
   type SessionImportSessionsRequest,
   type SessionImportSessionsResponse,
+  type SessionImportSyncRequest,
+  type SessionImportSyncResponse,
+  type SessionImportSyncStatusEntry,
+  type SessionImportSyncStatusRequest,
+  type SessionImportSyncStatusResponse,
 } from "@bb/server-contract";
 import { experimental_sessionImportHostContract } from "@get-bb/plugin-sdk/host";
 import { ApiError } from "../errors.js";
@@ -43,6 +52,8 @@ import { resolveSystemProviderModels } from "./system/execution-options.js";
 const SOURCES_TIMEOUT_MS = 10_000;
 const LIST_TIMEOUT_MS = 20_000;
 const READ_TIMEOUT_MS = 30_000;
+const SYNC_DRIFT_TOLERANCE_MS = 5_000;
+const MAX_SYNC_STATUS_PAGES = 5;
 
 interface OnlineTargetHost {
   id: string;
@@ -669,4 +680,280 @@ export async function commitSessionImport(
   }
 
   return { imported, failed };
+}
+
+export async function getSessionImportSyncStatus(
+  deps: AppDeps,
+  input: SessionImportSyncStatusRequest = {},
+  signal?: AbortSignal,
+): Promise<SessionImportSyncStatusResponse> {
+  await deps.providerRegistry.whenRegistrationsSettled();
+
+  const onlineHostIds = listPublicHosts(deps.db)
+    .filter((host) => deps.hub.hasDaemonForHost(host.id))
+    .map((host) => host.id);
+  if (onlineHostIds.length === 0) {
+    return { threads: [] };
+  }
+
+  const disabled = deps.providerRegistry.disabledProviderIds();
+  const importableById = new Map<string, ProviderRegistration>();
+  for (const registration of deps.providerRegistry.list()) {
+    if (
+      !disabled.has(registration.info.id) &&
+      registration.info.capabilities.supportsSessionImport === true &&
+      deps.pluginHostArtifacts.get(registration.pluginId) !== undefined
+    ) {
+      importableById.set(registration.info.id, registration);
+    }
+  }
+  if (importableById.size === 0) {
+    return { threads: [] };
+  }
+
+  const candidates = listSyncCandidateThreads(deps.db, {
+    ...(input.threadIds !== undefined ? { threadIds: input.threadIds } : {}),
+    providerIds: [...importableById.keys()],
+    hostIds: onlineHostIds,
+  });
+  if (candidates.length === 0) {
+    return { threads: [] };
+  }
+
+  const grouped = new Map<
+    string,
+    { hostId: string; providerId: string; items: SyncCandidateThread[] }
+  >();
+  for (const candidate of candidates) {
+    const key = `${candidate.hostId}\0${candidate.providerId}`;
+    let bucket = grouped.get(key);
+    if (bucket === undefined) {
+      bucket = {
+        hostId: candidate.hostId,
+        providerId: candidate.providerId,
+        items: [],
+      };
+      grouped.set(key, bucket);
+    }
+    bucket.items.push(candidate);
+  }
+
+  const groupResults = await Promise.all(
+    [...grouped.values()].map(async (group) => {
+      const registration = importableById.get(group.providerId);
+      if (registration === undefined) {
+        return [] as SessionImportSyncStatusEntry[];
+      }
+      const artifact = deps.pluginHostArtifacts.get(registration.pluginId);
+      if (artifact === undefined) {
+        return [] as SessionImportSyncStatusEntry[];
+      }
+      const providerOptions = providerOptionsForHost(
+        registration,
+        group.hostId,
+      );
+
+      const candidatesBySession = new Map<string, SyncCandidateThread[]>();
+      let minUpdatedAt = Number.POSITIVE_INFINITY;
+      for (const candidate of group.items) {
+        if (candidate.updatedAt < minUpdatedAt) {
+          minUpdatedAt = candidate.updatedAt;
+        }
+        let list = candidatesBySession.get(candidate.providerThreadId);
+        if (list === undefined) {
+          list = [];
+          candidatesBySession.set(candidate.providerThreadId, list);
+        }
+        list.push(candidate);
+      }
+
+      const remaining = new Set(candidatesBySession.keys());
+      const outdated: SessionImportSyncStatusEntry[] = [];
+      let cursor: string | undefined;
+
+      try {
+        for (
+          let pageIndex = 0;
+          pageIndex < MAX_SYNC_STATUS_PAGES && remaining.size > 0;
+          pageIndex += 1
+        ) {
+          if (signal?.aborted) {
+            break;
+          }
+          const raw = await callPluginHostRpc(deps, {
+            pluginId: registration.pluginId,
+            contract: experimental_sessionImportHostContract,
+            method: "nativeSessionImport.list",
+            input: {
+              providerId: registration.info.id,
+              ...(providerOptions !== undefined ? { providerOptions } : {}),
+              ...(cursor !== undefined ? { cursor } : {}),
+            },
+            hostId: group.hostId,
+            signal,
+            timeoutMs: LIST_TIMEOUT_MS,
+            artifact,
+          });
+          const parsed = nativeSessionImportListHostOutputSchema.parse(raw);
+          if (!parsed.available || parsed.sessions.length === 0) {
+            break;
+          }
+
+          let newestOnPageMs = -1;
+          for (const session of parsed.sessions) {
+            const nativeUpdatedMs = parseIsoMs(session.updatedAt);
+            if (nativeUpdatedMs !== null && nativeUpdatedMs > newestOnPageMs) {
+              newestOnPageMs = nativeUpdatedMs;
+            }
+            const matching = candidatesBySession.get(session.sessionId);
+            if (matching === undefined) {
+              continue;
+            }
+            remaining.delete(session.sessionId);
+            if (nativeUpdatedMs === null) {
+              continue;
+            }
+            for (const candidate of matching) {
+              if (
+                nativeUpdatedMs >
+                candidate.updatedAt + SYNC_DRIFT_TOLERANCE_MS
+              ) {
+                outdated.push({
+                  threadId: candidate.threadId,
+                  providerId: candidate.providerId,
+                  hostId: candidate.hostId,
+                  sessionId: candidate.providerThreadId,
+                  nativeUpdatedAt: new Date(nativeUpdatedMs).toISOString(),
+                  localUpdatedAt: new Date(candidate.updatedAt).toISOString(),
+                  title: session.title,
+                });
+              }
+            }
+          }
+
+          if (
+            parsed.nextCursor === null ||
+            (newestOnPageMs >= 0 &&
+              newestOnPageMs <= minUpdatedAt + SYNC_DRIFT_TOLERANCE_MS)
+          ) {
+            break;
+          }
+          cursor = parsed.nextCursor;
+        }
+      } catch (error) {
+        deps.logger.debug(
+          {
+            providerId: group.providerId,
+            hostId: group.hostId,
+            error: error instanceof Error ? error.message : String(error),
+          },
+          "Failed to check native session sync status for provider",
+        );
+      }
+
+      return outdated;
+    }),
+  );
+
+  const threads = groupResults
+    .flat()
+    .sort((left, right) =>
+      right.nativeUpdatedAt.localeCompare(left.nativeUpdatedAt),
+    );
+  return { threads };
+}
+
+export async function syncImportedThread(
+  deps: AppDeps,
+  input: SessionImportSyncRequest,
+  signal?: AbortSignal,
+): Promise<SessionImportSyncResponse> {
+  await deps.providerRegistry.whenRegistrationsSettled();
+
+  const candidate = getThreadSyncCandidate(deps.db, input.threadId);
+  if (candidate === null) {
+    throw new ApiError(
+      404,
+      "thread_not_found",
+      "Thread not found or has no native agent conversation to sync.",
+    );
+  }
+  if (candidate.status !== "idle" && candidate.status !== "error") {
+    throw new ApiError(
+      409,
+      "thread_active",
+      "Wait for the active turn to finish before syncing.",
+    );
+  }
+
+  const host = requireOnlineHost(deps, candidate.hostId);
+  const { registration, artifact } = requireImportableProvider(
+    deps,
+    candidate.providerId,
+  );
+  const providerOptions = providerOptionsForHost(registration, host.id);
+
+  let raw: unknown;
+  try {
+    raw = await callPluginHostRpc(deps, {
+      pluginId: registration.pluginId,
+      contract: experimental_sessionImportHostContract,
+      method: "nativeSessionImport.read",
+      input: {
+        providerId: registration.info.id,
+        ...(providerOptions !== undefined ? { providerOptions } : {}),
+        sessionId: candidate.providerThreadId,
+        ...(candidate.cwd !== null ? { cwd: candidate.cwd } : {}),
+      },
+      hostId: host.id,
+      signal,
+      timeoutMs: READ_TIMEOUT_MS,
+      artifact,
+    });
+  } catch (error) {
+    throw new ApiError(
+      502,
+      "session_import_sync_failed",
+      error instanceof Error
+        ? error.message
+        : `Failed to read native conversation for "${registration.info.displayName}".`,
+    );
+  }
+
+  const transcript = nativeSessionImportReadHostOutputSchema.parse(raw);
+  const lastTurnTime = [...transcript.turns]
+    .reverse()
+    .map((turn) => turn.completedAtMs ?? turn.startedAtMs)
+    .find((ms): ms is number => ms !== null);
+  const updatedAt = Math.max(
+    candidate.updatedAt,
+    parseIsoMs(transcript.updatedAt) ?? lastTurnTime ?? candidate.updatedAt,
+  );
+  const title = transcript.title;
+  const titleFallback = deriveTitleFallback(transcript, title);
+  const turns: ImportedTurnRecord[] = transcript.turns.map((turn) => ({
+    id: turn.id,
+    status: turn.status,
+    items: turn.items.map(toThreadEventItem),
+  }));
+
+  const persisted = syncImportedThreadEvents(deps.db, deps.hub, {
+    threadId: candidate.threadId,
+    projectId: candidate.projectId,
+    environmentId: candidate.environmentId,
+    providerThreadId: candidate.providerThreadId,
+    title,
+    titleFallback,
+    updatedAt,
+    turns,
+  });
+
+  return {
+    threadId: persisted.threadId,
+    addedTurns: persisted.addedTurns,
+    addedItems: persisted.addedItems,
+    updatedTitle: persisted.updatedTitle,
+    updatedAt: new Date(persisted.updatedAt).toISOString(),
+    upToDate: persisted.upToDate,
+  };
 }

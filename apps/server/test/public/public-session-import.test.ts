@@ -9,6 +9,8 @@ import {
   sessionImportCommitResponseSchema,
   sessionImportProvidersResponseSchema,
   sessionImportSessionsResponseSchema,
+  sessionImportSyncResponseSchema,
+  sessionImportSyncStatusResponseSchema,
 } from "@bb/server-contract";
 import { validatePluginProviderDeclaration } from "@get-bb/plugin-sdk/internal/host-policy";
 import { describe, expect, it } from "vitest";
@@ -465,6 +467,222 @@ describe("public session import API", () => {
           alreadyImported: true,
         },
       ]);
+    });
+  });
+
+  it("detects externally updated native sessions via sync-status and incrementally syncs new turns", async () => {
+    await withTestHarness(async (harness) => {
+      const { host, session } = seedHostSession(harness);
+      registerTestProvider(harness, "alpha-agent", "Alpha Agent", {
+        supportsSessionImport: true,
+      });
+
+      const workspacePath = "/Users/dev/work/sync-repo";
+      const sessionId = "019a0000-0000-7000-8000-0000000000aa";
+      let nativeUpdatedAt = "2026-04-02T12:00:00.000Z";
+      let nativeTurns: JsonValue[] = [
+        {
+          id: "turn_1",
+          status: "completed",
+          startedAtMs: 1775131200000,
+          completedAtMs: 1775131200000,
+          items: [
+            {
+              type: "userMessage",
+              id: "u_1",
+              content: [{ type: "text", text: "Hello native" }],
+            },
+            {
+              type: "agentMessage",
+              id: "a_1",
+              text: "Hi there",
+            },
+          ],
+        },
+      ];
+
+      const okOutput = (output: JsonValue): HostRpcHandlerResult => ({
+        ok: true,
+        result: { output } as HostDaemonOnlineRpcResult<"plugin.host.call">,
+      });
+
+      registerHostRpcResponder(harness, {
+        hostId: host.id,
+        sessionId: session.id,
+        handle: (request) => {
+          if (request.command.type === "provider.list_models") {
+            return {
+              ok: true,
+              result: {
+                models: [],
+                selectedOnlyModels: [],
+              } as HostDaemonOnlineRpcResult<"provider.list_models">,
+            };
+          }
+          if (request.command.type !== "plugin.host.call") {
+            return {
+              ok: false,
+              errorCode: "unexpected",
+              errorMessage: `Unexpected command ${request.command.type}`,
+            };
+          }
+          if (request.command.method === "nativeSessionImport.list") {
+            return okOutput({
+              available: true,
+              nextCursor: null,
+              sessions: [
+                {
+                  sessionId,
+                  cwd: workspacePath,
+                  title: "Live Native Chat",
+                  createdAt: "2026-04-02T11:55:00.000Z",
+                  updatedAt: nativeUpdatedAt,
+                  nativeProject: null,
+                },
+              ],
+            });
+          }
+          if (request.command.method === "nativeSessionImport.read") {
+            return okOutput({
+              sessionId,
+              cwd: workspacePath,
+              title: "Live Native Chat",
+              createdAt: "2026-04-02T11:55:00.000Z",
+              updatedAt: nativeUpdatedAt,
+              turns: nativeTurns,
+            });
+          }
+          return {
+            ok: false,
+            errorCode: "unknown_method",
+            errorMessage: `Unknown method ${request.command.method}`,
+          };
+        },
+      });
+
+      const importRes = await harness.app.request(
+        `${API}/session-import/import`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            hostId: host.id,
+            providerId: "alpha-agent",
+            sessions: [{ sessionId, cwd: workspacePath }],
+          }),
+        },
+      );
+      expect(importRes.status).toBe(200);
+      const imported = sessionImportCommitResponseSchema.parse(
+        await readJson(importRes),
+      );
+      const threadId = imported.imported[0]!.threadId;
+
+      const statusBeforeRes = await harness.app.request(
+        `${API}/session-import/sync-status`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      expect(statusBeforeRes.status, await statusBeforeRes.clone().text()).toBe(
+        200,
+      );
+      expect(
+        sessionImportSyncStatusResponseSchema.parse(
+          await readJson(statusBeforeRes),
+        ).threads,
+      ).toEqual([]);
+
+      nativeUpdatedAt = "2026-04-02T12:15:00.000Z";
+      nativeTurns = [
+        ...nativeTurns,
+        {
+          id: "turn_2",
+          status: "completed",
+          startedAtMs: 1775132100000,
+          completedAtMs: 1775132100000,
+          items: [
+            {
+              type: "userMessage",
+              id: "u_2",
+              content: [{ type: "text", text: "Continued in desktop app" }],
+            },
+            {
+              type: "agentMessage",
+              id: "a_2",
+              text: "Synced seamlessly!",
+            },
+          ],
+        },
+      ];
+
+      const statusOutdatedRes = await harness.app.request(
+        `${API}/session-import/sync-status`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      expect(statusOutdatedRes.status).toBe(200);
+      const statusOutdated = sessionImportSyncStatusResponseSchema.parse(
+        await readJson(statusOutdatedRes),
+      );
+      expect(statusOutdated.threads).toHaveLength(1);
+      expect(statusOutdated.threads[0]?.threadId).toBe(threadId);
+      expect(statusOutdated.threads[0]?.nativeUpdatedAt).toBe(
+        "2026-04-02T12:15:00.000Z",
+      );
+
+      const syncRes = await harness.app.request(`${API}/session-import/sync`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ threadId }),
+      });
+      expect(syncRes.status).toBe(200);
+      const syncBody = sessionImportSyncResponseSchema.parse(
+        await readJson(syncRes),
+      );
+      expect(syncBody).toMatchObject({
+        threadId,
+        addedTurns: 1,
+        addedItems: 2,
+        upToDate: false,
+        updatedAt: "2026-04-02T12:15:00.000Z",
+      });
+
+      const statusAfterRes = await harness.app.request(
+        `${API}/session-import/sync-status`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ threadIds: [threadId] }),
+        },
+      );
+      expect(
+        sessionImportSyncStatusResponseSchema.parse(
+          await readJson(statusAfterRes),
+        ).threads,
+      ).toEqual([]);
+
+      const repeatSyncRes = await harness.app.request(
+        `${API}/session-import/sync`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ threadId }),
+        },
+      );
+      expect(
+        sessionImportSyncResponseSchema.parse(await readJson(repeatSyncRes)),
+      ).toMatchObject({
+        threadId,
+        addedTurns: 0,
+        addedItems: 0,
+        upToDate: true,
+      });
     });
   });
 });

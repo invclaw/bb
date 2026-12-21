@@ -315,3 +315,59 @@ export const sessionImportCommitResponseSchema = z
 export type SessionImportCommitResponse = z.infer<
   typeof sessionImportCommitResponseSchema
 >;
+
+export const sessionImportSyncStatusRequestSchema = z
+  .object({
+    threadIds: z.array(boundedIdSchema).max(200).optional(),
+  })
+  .strict();
+export type SessionImportSyncStatusRequest = z.infer<
+  typeof sessionImportSyncStatusRequestSchema
+>;
+
+export const sessionImportSyncStatusEntrySchema = z
+  .object({
+    threadId: boundedIdSchema,
+    providerId: boundedIdSchema,
+    hostId: boundedIdSchema,
+    sessionId: boundedIdSchema,
+    nativeUpdatedAt: z.string(),
+    localUpdatedAt: z.string(),
+    title: z.string().nullable(),
+  })
+  .strict();
+export type SessionImportSyncStatusEntry = z.infer<
+  typeof sessionImportSyncStatusEntrySchema
+>;
+
+export const sessionImportSyncStatusResponseSchema = z
+  .object({
+    threads: z.array(sessionImportSyncStatusEntrySchema),
+  })
+  .strict();
+export type SessionImportSyncStatusResponse = z.infer<
+  typeof sessionImportSyncStatusResponseSchema
+>;
+
+export const sessionImportSyncRequestSchema = z
+  .object({
+    threadId: boundedIdSchema,
+  })
+  .strict();
+export type SessionImportSyncRequest = z.infer<
+  typeof sessionImportSyncRequestSchema
+>;
+
+export const sessionImportSyncResponseSchema = z
+  .object({
+    threadId: boundedIdSchema,
+    addedTurns: z.number().int().nonnegative(),
+    addedItems: z.number().int().nonnegative(),
+    updatedTitle: z.string().nullable(),
+    updatedAt: z.string(),
+    upToDate: z.boolean(),
+  })
+  .strict();
+export type SessionImportSyncResponse = z.infer<
+  typeof sessionImportSyncResponseSchema
+>;

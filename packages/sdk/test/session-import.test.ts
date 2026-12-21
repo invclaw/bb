@@ -54,6 +54,31 @@ describe("session import SDK", () => {
             nextCursor: null,
           });
         }
+        if (url.endsWith("/api/v1/session-import/sync-status")) {
+          return Response.json({
+            threads: [
+              {
+                threadId: "thr_1",
+                providerId: "demo-agent",
+                hostId: "host_1",
+                sessionId: "sess_1",
+                nativeUpdatedAt: "2026-04-03T00:00:00.000Z",
+                localUpdatedAt: "2026-04-02T00:00:00.000Z",
+                title: "Updated chat",
+              },
+            ],
+          });
+        }
+        if (url.endsWith("/api/v1/session-import/sync")) {
+          return Response.json({
+            threadId: "thr_1",
+            addedTurns: 2,
+            addedItems: 4,
+            updatedTitle: "Updated chat",
+            updatedAt: "2026-04-03T00:00:00.000Z",
+            upToDate: false,
+          });
+        }
         return Response.json({
           imported: [
             {
@@ -105,6 +130,17 @@ describe("session import SDK", () => {
     expect(committed.imported).toHaveLength(1);
     expect(committed.failed).toEqual([]);
 
+    const syncStatus = await sdk.experimental_sessionImport.syncStatus({
+      threadIds: ["thr_1"],
+    });
+    expect(syncStatus.threads).toHaveLength(1);
+
+    const synced = await sdk.experimental_sessionImport.sync({
+      threadId: "thr_1",
+    });
+    expect(synced.addedTurns).toBe(2);
+    expect(synced.upToDate).toBe(false);
+
     expect(calls).toEqual([
       {
         url: "http://bb.test/api/v1/session-import/providers",
@@ -135,6 +171,16 @@ describe("session import SDK", () => {
             },
           ],
         },
+      },
+      {
+        url: "http://bb.test/api/v1/session-import/sync-status",
+        method: "POST",
+        body: { threadIds: ["thr_1"] },
+      },
+      {
+        url: "http://bb.test/api/v1/session-import/sync",
+        method: "POST",
+        body: { threadId: "thr_1" },
       },
     ]);
   });

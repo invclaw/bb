@@ -4,6 +4,8 @@ import {
   sessionImportCommitRequestSchema,
   sessionImportProvidersRequestSchema,
   sessionImportSessionsRequestSchema,
+  sessionImportSyncRequestSchema,
+  sessionImportSyncStatusRequestSchema,
   typedRoutes,
   type PublicApiSchema,
 } from "@bb/server-contract";
@@ -12,8 +14,10 @@ import { ApiError } from "../errors.js";
 import { getRequestUser } from "../request-context.js";
 import {
   commitSessionImport,
+  getSessionImportSyncStatus,
   listSessionImportProviders,
   listSessionImportSessions,
+  syncImportedThread,
 } from "../services/session-import.js";
 import type { AppDeps } from "../types.js";
 
@@ -67,6 +71,28 @@ export function registerSessionImportRoutes(app: Hono, deps: AppDeps) {
           createdByUserId: getRequestUser(c),
           signal: c.req.raw.signal,
         },
+      ),
+    );
+  });
+
+  post(routes.syncStatus, async (c, input) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(
+      await getSessionImportSyncStatus(
+        deps,
+        sessionImportSyncStatusRequestSchema.parse(input),
+        c.req.raw.signal,
+      ),
+    );
+  });
+
+  post(routes.sync, async (c, input) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(
+      await syncImportedThread(
+        deps,
+        sessionImportSyncRequestSchema.parse(input),
+        c.req.raw.signal,
       ),
     );
   });

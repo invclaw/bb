@@ -2,12 +2,18 @@ import {
   sessionImportCommitRequestSchema,
   sessionImportProvidersRequestSchema,
   sessionImportSessionsRequestSchema,
+  sessionImportSyncRequestSchema,
+  sessionImportSyncStatusRequestSchema,
   type SessionImportCommitRequest,
   type SessionImportCommitResponse,
   type SessionImportProvidersRequest,
   type SessionImportProvidersResponse,
   type SessionImportSessionsRequest,
   type SessionImportSessionsResponse,
+  type SessionImportSyncRequest,
+  type SessionImportSyncResponse,
+  type SessionImportSyncStatusRequest,
+  type SessionImportSyncStatusResponse,
 } from "./api/session-import.js";
 import {
   experimentalThreadActivityRequestSchema,
@@ -2579,6 +2585,22 @@ export const publicApiRoutes = {
         sessionImportCommitRequestSchema,
       ),
       response: jsonResponse<SessionImportCommitResponse>(),
+    }),
+    syncStatus: defineRoute({
+      path: "/session-import/sync-status",
+      method: "post",
+      request: jsonRequest<EmptyInput, SessionImportSyncStatusRequest>(
+        sessionImportSyncStatusRequestSchema,
+      ),
+      response: jsonResponse<SessionImportSyncStatusResponse>(),
+    }),
+    sync: defineRoute({
+      path: "/session-import/sync",
+      method: "post",
+      request: jsonRequest<EmptyInput, SessionImportSyncRequest>(
+        sessionImportSyncRequestSchema,
+      ),
+      response: jsonResponse<SessionImportSyncResponse>(),
     }),
   },
 };

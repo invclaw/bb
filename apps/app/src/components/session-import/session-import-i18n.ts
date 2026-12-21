@@ -92,5 +92,15 @@ export const sessionImportI18n = createAppI18n("components-session-import", {
     importSelectedCount: "Import selected ({count})",
     importSelected: "Import selected",
     importFailedFallback: "Could not import the selected conversations.",
+    syncButton: "Sync",
+    syncingButton: "Syncing",
+    syncHeaderTooltip: "Sync new messages from native agent",
+    syncHeaderUpdatesTooltip:
+      "New messages detected in native agent — click to sync",
+    syncedOneNewTurn: "Synced 1 new turn",
+    syncedManyNewTurns: "Synced {count} new turns",
+    syncedUpdates: "Synced new updates",
+    syncAlreadyUpToDate: "Conversation is already up to date",
+    syncFailedFallback: "Could not sync this conversation.",
   },
 });
