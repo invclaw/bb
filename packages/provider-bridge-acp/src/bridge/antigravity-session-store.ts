@@ -67,9 +67,13 @@ export async function resolveAntigravitySessionAppDataDirArgs(args: {
   sessionId: string | undefined;
   homeDir?: string;
 }): Promise<string[]> {
+  const conversationId =
+    args.sessionId !== undefined && args.sessionId.startsWith("native:")
+      ? args.sessionId.slice("native:".length)
+      : args.sessionId;
   if (
-    args.sessionId === undefined ||
-    !UUID_RE.test(args.sessionId) ||
+    conversationId === undefined ||
+    !UUID_RE.test(conversationId) ||
     hasExplicitAppDataDirFlag(args.launchArgs)
   ) {
     return [];
@@ -87,7 +91,7 @@ export async function resolveAntigravitySessionAppDataDirArgs(args: {
       geminiRoot,
       store,
       "conversations",
-      `${args.sessionId}.db`,
+      `${conversationId}.db`,
     );
     const freshnessMs = await conversationFreshnessMs(dbPath);
     if (freshnessMs === null) continue;

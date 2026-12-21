@@ -151,9 +151,14 @@ export async function forkConversation(
   sessionId: string,
   messageId: AgyCheckpoint | unknown,
   env?: NodeJS.ProcessEnv,
+  appDataDir?: string,
 ) {
   const checkpoint = parseAgyCheckpoint(messageId);
-  const child = Bun.spawn([binary, "acp"], {
+  const acpArgs =
+    appDataDir && appDataDir !== "antigravity-cli"
+      ? ["acp", "--app-data-dir", appDataDir]
+      : ["acp"];
+  const child = Bun.spawn([binary, ...acpArgs], {
     cwd,
     env: buildAgyExecutionEnv(env ?? process.env, binary),
     stdin: "pipe",

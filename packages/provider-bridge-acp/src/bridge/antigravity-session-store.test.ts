@@ -97,6 +97,14 @@ describe("resolveAntigravitySessionAppDataDirArgs", () => {
         sessionId: SESSION_B,
       }),
     ).toEqual(["--app-data-dir", "antigravity-ide"]);
+
+    expect(
+      await resolveAntigravitySessionAppDataDirArgs({
+        launchArgs: [],
+        env: { HOME: homeDir },
+        sessionId: `native:${SESSION_A}`,
+      }),
+    ).toEqual(["--app-data-dir", "antigravity"]);
   });
 
   it("chooses the freshest store when the same session exists in multiple stores, accounting for WAL updates", async () => {

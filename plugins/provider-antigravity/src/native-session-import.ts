@@ -17,6 +17,14 @@ import type {
 
 const UUID_RE =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iu;
+const NATIVE_SESSION_PREFIX = "native:";
+
+function parseAntigravitySessionId(sessionId: string): string | null {
+  const raw = sessionId.startsWith(NATIVE_SESSION_PREFIX)
+    ? sessionId.slice(NATIVE_SESSION_PREFIX.length)
+    : sessionId;
+  return UUID_RE.test(raw) ? raw : null;
+}
 const PAGE_SIZE = 200;
 const MAX_TOOL_OUTPUT_CHARS = 32_768;
 const STORE_NAMES = [
@@ -554,7 +562,7 @@ export async function listAntigravitySessions(args: {
   return {
     available: true,
     sessions: page.map((entry) => ({
-      sessionId: entry.sessionId,
+      sessionId: `${NATIVE_SESSION_PREFIX}${entry.sessionId}`,
       cwd: entry.cwd,
       title: entry.title,
       updatedAt: new Date(entry.updatedAtMs).toISOString(),
@@ -574,12 +582,13 @@ export async function readAntigravitySessionTranscript(args: {
   sessionId: string;
   cwd?: string;
 }): Promise<NativeSessionTranscript> {
-  if (!UUID_RE.test(args.sessionId)) {
+  const conversationId = parseAntigravitySessionId(args.sessionId);
+  if (conversationId === null) {
     throw new Error(`Invalid Antigravity session ID "${args.sessionId}"`);
   }
   const homeDir = args.homeDir ?? os.homedir();
   const indexed = await collectIndexedSessions({ env: args.env, homeDir });
-  const match = indexed.find((entry) => entry.sessionId === args.sessionId);
+  const match = indexed.find((entry) => entry.sessionId === conversationId);
 
   let transcriptPath = match?.transcriptPath ?? null;
   let resolvedCwd = match?.cwd ?? args.cwd ?? homeDir;
@@ -595,7 +604,7 @@ export async function readAntigravitySessionTranscript(args: {
     const located = await resolveContainedTranscript(
       geminiRoot,
       stores.map((store) => store.dir),
-      args.sessionId,
+      conversationId,
     );
     if (located === null) {
       throw new Error(

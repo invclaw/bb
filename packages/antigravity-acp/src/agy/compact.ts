@@ -7,6 +7,7 @@ export interface CompactConversationOptions {
   cwd: string;
   conversationId: string;
   promptText: string;
+  appDataDir?: string;
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -72,7 +73,11 @@ export async function compactConversation(
     return { stopReason: "cancelled" };
   }
 
-  const child = Bun.spawn([options.binary, "acp"], {
+  const acpArgs =
+    options.appDataDir && options.appDataDir !== "antigravity-cli"
+      ? ["acp", "--app-data-dir", options.appDataDir]
+      : ["acp"];
+  const child = Bun.spawn([options.binary, ...acpArgs], {
     cwd: options.cwd,
     env: buildAgyExecutionEnv(options.env ?? process.env, options.binary),
     stdin: "pipe",

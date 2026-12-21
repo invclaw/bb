@@ -47,6 +47,7 @@ export async function discoverModels(
 }
 
 export interface AgyArgsOptions {
+  appDataDir?: string;
   workingDir: string;
   additionalDirs?: string[];
   conversationId: string | null;
@@ -58,7 +59,22 @@ export interface AgyArgsOptions {
 }
 
 export function buildAgyArgs(opts: AgyArgsOptions): string[] {
-  const args = ["--add-dir", opts.workingDir];
+  const args: string[] = [];
+  const hasExplicitAppDataDir = (opts.extraArgs ?? []).some(
+    (arg) =>
+      arg === "--app_data_dir" ||
+      arg === "--app-data-dir" ||
+      arg.startsWith("--app_data_dir=") ||
+      arg.startsWith("--app-data-dir="),
+  );
+  if (
+    opts.appDataDir &&
+    opts.appDataDir !== "antigravity-cli" &&
+    !hasExplicitAppDataDir
+  ) {
+    args.push("--app_data_dir", opts.appDataDir);
+  }
+  args.push("--add-dir", opts.workingDir);
   for (const dir of opts.additionalDirs ?? []) {
     args.push("--add-dir", dir);
   }

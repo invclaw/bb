@@ -263,7 +263,7 @@ describe("antigravity native session import", () => {
     expect(listed.available).toBe(true);
     expect(listed.sessions).toHaveLength(2);
     expect(listed.sessions[0]).toMatchObject({
-      sessionId: appSessionId,
+      sessionId: `native:${appSessionId}`,
       cwd: root,
       title: "General Chat",
       nativeProject: {
@@ -272,7 +272,7 @@ describe("antigravity native session import", () => {
       },
     });
     expect(listed.sessions[1]).toMatchObject({
-      sessionId: cliSessionId,
+      sessionId: `native:${cliSessionId}`,
       cwd: projectDir,
       title: "Git Status Check",
       nativeProject: null,
@@ -281,9 +281,17 @@ describe("antigravity native session import", () => {
     const transcript = await readAntigravitySessionTranscript({
       env,
       homeDir: root,
+      sessionId: `native:${cliSessionId}`,
+      cwd: projectDir,
+    });
+    expect(transcript.sessionId).toBe(`native:${cliSessionId}`);
+    const bareTranscript = await readAntigravitySessionTranscript({
+      env,
+      homeDir: root,
       sessionId: cliSessionId,
       cwd: projectDir,
     });
+    expect(bareTranscript.sessionId).toBe(cliSessionId);
     expect(transcript.title).toBe("Git Status Check");
     expect(transcript.cwd).toBe(projectDir);
     expect(transcript.turns).toHaveLength(1);
@@ -332,8 +340,8 @@ describe("antigravity native session import", () => {
     const conformance = await experimental_runSessionImportConformance({
       hostEntry: antigravityHostEntry,
       providerId: "acp-agy",
-      expectedSessionId: cliSessionId,
-      expectedSessionIds: [appSessionId, cliSessionId],
+      expectedSessionId: `native:${cliSessionId}`,
+      expectedSessionIds: [`native:${appSessionId}`, `native:${cliSessionId}`],
       storeRootDir: geminiDir,
     });
     expect(conformance.results).toEqual(
