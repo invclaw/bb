@@ -34,6 +34,46 @@ function readCompactSidebarBootstrap(
   );
 }
 
+function waitForSettledOrAbort(
+  promise: Promise<unknown>,
+  signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      reject(signal.reason);
+    };
+    const onSettled = () => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    void promise.then(onSettled, onSettled);
+  });
+}
+
+async function waitForInFlightCompactSidebarBootstrap(
+  queryClient: QueryClient,
+  limit: number,
+  signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted) throw signal.reason;
+  await Promise.resolve();
+  const queryKey = compactSidebarNavigationQueryKey(limit);
+  let awaited: Promise<unknown> | undefined;
+  while (true) {
+    if (signal.aborted) throw signal.reason;
+    const query = queryClient
+      .getQueryCache()
+      .find<SidebarBootstrapResponse>({ queryKey, exact: true });
+    if (query?.state.fetchStatus !== "fetching") return;
+    const pending = query.promise;
+    if (pending === undefined || pending === awaited) return;
+    awaited = pending;
+    await waitForSettledOrAbort(pending, signal);
+  }
+}
+
 function compactSidebarPageOptions(cursor: string | null, limit: number) {
   return infiniteQueryOptions({
     queryKey: compactSidebarPagesQueryKey(limit),
@@ -43,11 +83,12 @@ function compactSidebarPageOptions(cursor: string | null, limit: number) {
       signal,
       pageParam,
     }): Promise<SidebarExtraPage> => {
-      const startCursor =
-        pageParam === null
-          ? (readCompactSidebarBootstrap(client, limit)?.page?.nextCursor ??
-            null)
-          : null;
+      let startCursor: string | null = null;
+      if (pageParam === null) {
+        await waitForInFlightCompactSidebarBootstrap(client, limit, signal);
+        startCursor =
+          readCompactSidebarBootstrap(client, limit)?.page?.nextCursor ?? null;
+      }
       const next = pageParam ?? startCursor;
       if (next === null) return { startCursor, nextCursor: null, threads: [] };
       return {
