@@ -1699,5 +1699,8 @@
     "hideRightPanel": "隱藏右側面板",
     "showRightPanel": "顯示右側面板",
     "threadName": "對話名稱"
+  },
+  "views-thread-detail-thread-screen": {
+    "dismissFailedTurnAria": "關閉失敗提示"
   }
 }

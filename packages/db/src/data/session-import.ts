@@ -625,6 +625,8 @@ export function syncImportedThreadEvents(
         .select({
           id: threads.id,
           projectId: threads.projectId,
+          status: threads.status,
+          failureKind: threads.failureKind,
           title: threads.title,
           titleFallback: threads.titleFallback,
           updatedAt: threads.updatedAt,
@@ -643,6 +645,7 @@ export function syncImportedThreadEvents(
           updatedTitle: null as string | null,
           updatedAt: input.updatedAt,
           titleChanged: false,
+          statusCleared: false,
           metadataChanged: false,
           lastSequence: 0,
           eventTypes: [] as AppendStoredThreadEventArgs["type"][],
@@ -877,8 +880,16 @@ export function syncImportedThreadEvents(
         existingThread.titleFallback ?? input.titleFallback;
       const titleChanged = nextTitle !== existingThread.title;
       const updatedAtChanged = nextUpdatedAt > existingThread.updatedAt;
+      const statusCleared =
+        (addedTurns > 0 || addedItems > 0) &&
+        existingThread.status === "error" &&
+        existingThread.failureKind !== "provisioning";
       const metadataChanged =
-        addedTurns > 0 || addedItems > 0 || titleChanged || updatedAtChanged;
+        addedTurns > 0 ||
+        addedItems > 0 ||
+        titleChanged ||
+        updatedAtChanged ||
+        statusCleared;
 
       if (metadataChanged) {
         const nextLastReadAt =
@@ -891,6 +902,13 @@ export function syncImportedThreadEvents(
             titleFallback: nextTitleFallback,
             updatedAt: nextUpdatedAt,
             lastReadAt: nextLastReadAt,
+            ...(statusCleared
+              ? {
+                  status: "idle" as const,
+                  failureKind: null,
+                  statusChangedAt: Date.now(),
+                }
+              : {}),
           })
           .where(eq(threads.id, input.threadId))
           .run();
@@ -912,6 +930,7 @@ export function syncImportedThreadEvents(
         updatedTitle: titleChanged ? nextTitle : null,
         updatedAt: nextUpdatedAt,
         titleChanged,
+        statusCleared,
         metadataChanged,
         lastSequence: sequences.at(-1) ?? 0,
         eventTypes: [...new Set(eventInputs.map((entry) => entry.type))],
@@ -929,6 +948,11 @@ export function syncImportedThreadEvents(
     }
     if (outcome.titleChanged) {
       notifier.notifyThread(input.threadId, ["title-changed"], {
+        projectId: input.projectId,
+      });
+    }
+    if (outcome.statusCleared) {
+      notifier.notifyThread(input.threadId, ["status-changed"], {
         projectId: input.projectId,
       });
     }

@@ -398,5 +398,49 @@ describe("session import persistence and indexed duplicate lookup", () => {
     expect(secondSync.addedTurns).toBe(0);
     expect(secondSync.addedItems).toBe(0);
     expect(secondSync.upToDate).toBe(true);
+
+    db.$client
+      .prepare("UPDATE threads SET status = 'error' WHERE id = ?")
+      .run(created.threadId);
+    const notifiedChanges: string[] = [];
+    const recoveredSync = syncImportedThreadEvents(
+      db,
+      {
+        ...noopNotifier,
+        notifyThread: (_id, changes) => {
+          notifiedChanges.push(...changes);
+        },
+      },
+      {
+        threadId: created.threadId,
+        projectId: project.id,
+        environmentId: env.id,
+        providerThreadId: "native-sync-1",
+        title: "Synced Title",
+        titleFallback: "Initial question",
+        updatedAt: 1775000120000,
+        turns: [
+          {
+            id: "turn_4",
+            status: "completed",
+            items: [
+              {
+                type: "userMessage",
+                id: "turn_4:user:0",
+                content: [{ type: "text", text: "Recovered externally" }],
+              },
+              {
+                type: "agentMessage",
+                id: "turn_4:agent:1",
+                text: "External recovery reply",
+              },
+            ],
+          },
+        ],
+      },
+    );
+    expect(recoveredSync.addedTurns).toBe(1);
+    expect(getThread(db, created.threadId)?.status).toBe("idle");
+    expect(notifiedChanges).toContain("status-changed");
   });
 });
