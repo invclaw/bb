@@ -119,6 +119,7 @@ const trailingActiveRefetchUnsubscribers = new WeakMap<
 
 interface ThrottledActiveRefetchEntry {
   lastRunAt: number;
+  minIntervalMs: number;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -249,12 +250,20 @@ function invalidateQueryKeyWithThrottledActiveRefetch({
     throttledActiveRefetchEntries.set(queryClient, entries);
   }
   const entry = entries.get(scheduleKey);
+  const preemptsLongerInterval =
+    entry !== undefined &&
+    queryKey[0] === sidebarNavigationQueryKey()[0] &&
+    minIntervalMs < entry.minIntervalMs;
   if (entry?.timer) {
-    if (minIntervalMs > 0) return;
+    if (minIntervalMs > 0 && !preemptsLongerInterval) return;
     clearTimeout(entry.timer);
   }
   const run = () => {
-    entries.set(scheduleKey, { lastRunAt: Date.now(), timer: null });
+    entries.set(scheduleKey, {
+      lastRunAt: Date.now(),
+      minIntervalMs,
+      timer: null,
+    });
     refetchActiveQueriesWithoutCanceling({
       exact,
       queryClient,
@@ -263,12 +272,18 @@ function invalidateQueryKeyWithThrottledActiveRefetch({
     });
   };
   const lastRunAt = entry?.lastRunAt ?? Number.NEGATIVE_INFINITY;
-  const delayMs = Math.max(0, lastRunAt + minIntervalMs - Date.now());
+  const delayMs = preemptsLongerInterval
+    ? 0
+    : Math.max(0, lastRunAt + minIntervalMs - Date.now());
   if (delayMs === 0) {
     run();
     return;
   }
-  entries.set(scheduleKey, { lastRunAt, timer: setTimeout(run, delayMs) });
+  entries.set(scheduleKey, {
+    lastRunAt,
+    minIntervalMs,
+    timer: setTimeout(run, delayMs),
+  });
 }
 
 function scheduleTrailingActiveRefetch({

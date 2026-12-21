@@ -534,7 +534,7 @@ describe("createRealtimeCacheEffects", () => {
       function observe<T>(
         queryKey: QueryKey,
         initialData: T,
-        queryFn: () => Promise<T>,
+        queryFn: (context: { signal: AbortSignal }) => Promise<T>,
       ) {
         const observer = new QueryObserver(queryClient, {
           queryKey,
@@ -808,6 +808,193 @@ describe("createRealtimeCacheEffects", () => {
       await vi.advanceTimersByTimeAsync(2000);
       expect(observer.getCurrentResult().data).toBe("updated");
       expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    function emitApiCreate(
+      effects: ReturnType<typeof setup>["effects"],
+      id: string,
+      projectId = "proj_test",
+    ) {
+      effects.handleChanged({
+        type: "changed",
+        entity: "thread",
+        id,
+        metadata: { projectId },
+        changes: ["thread-created"],
+      });
+      effects.handleChanged({
+        type: "changed",
+        entity: "project",
+        id: projectId,
+        changes: ["threads-changed"],
+      });
+    }
+
+    it.each(["paginated", "full"] as const)(
+      "coalesces 80ms-spaced create bursts with prompt first visibility, ongoing progress, and final catch-up (%s)",
+      async (mode) => {
+        const { effects, observe, queryClient } = setup();
+        const createdIds: string[] = [];
+        const read = vi.fn(async () => [...createdIds]);
+        const readPages = vi.fn(async () => [...createdIds]);
+        const observer = observe(
+          mode === "paginated"
+            ? compactSidebarNavigationQueryKey()
+            : sidebarNavigationQueryKey(),
+          [],
+          read,
+        );
+        const pagesObserver =
+          mode === "paginated"
+            ? observe(compactSidebarPagesQueryKey(), [], readPages)
+            : null;
+        if (mode === "paginated") {
+          queryClient.setQueryData(sidebarNavigationQueryKey(), ["inactive"]);
+        }
+
+        createdIds.push("thr_1");
+        emitApiCreate(effects, "thr_1");
+        await vi.advanceTimersByTimeAsync(50);
+        expect(read).toHaveBeenCalledTimes(1);
+        expect(observer.getCurrentResult().data).toEqual(["thr_1"]);
+
+        await vi.advanceTimersByTimeAsync(30);
+        for (let index = 2; index <= 10; index += 1) {
+          const id = `thr_${index}`;
+          createdIds.push(id);
+          emitApiCreate(effects, id);
+          if (index < 10) await vi.advanceTimersByTimeAsync(80);
+        }
+
+        expect(read.mock.calls.length).toBeGreaterThan(1);
+        expect(read.mock.calls.length).toBeLessThan(10);
+        expect(observer.getCurrentResult().data?.length).toBeGreaterThan(1);
+
+        await vi.advanceTimersByTimeAsync(1_000);
+        const finalReads = read.mock.calls.length;
+        expect(finalReads).toBeGreaterThan(1);
+        expect(finalReads).toBeLessThan(10);
+        expect(observer.getCurrentResult().data).toEqual(createdIds);
+        if (pagesObserver) {
+          expect(readPages).toHaveBeenCalledTimes(finalReads);
+          expect(pagesObserver.getCurrentResult().data).toEqual(createdIds);
+          expect(queryClient.getQueryData(sidebarNavigationQueryKey())).toEqual(
+            ["inactive"],
+          );
+        }
+
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(read).toHaveBeenCalledTimes(finalReads);
+      },
+    );
+
+    it.each(["success", "failure"] as const)(
+      "preserves the final burst update when an in-flight read settles slowly or fails (%s)",
+      async (outcome) => {
+        const { effects, observe } = setup();
+        const createdIds: string[] = [];
+        const firstRead = createDeferredPromise<string[]>();
+        const signals: AbortSignal[] = [];
+        const read = vi.fn(({ signal }: { signal: AbortSignal }) => {
+          signals.push(signal);
+          return signals.length === 1
+            ? firstRead.promise
+            : Promise.resolve([...createdIds]);
+        });
+        const observer = observe(compactSidebarNavigationQueryKey(), [], read);
+
+        createdIds.push("thr_1");
+        emitApiCreate(effects, "thr_1");
+        await vi.advanceTimersByTimeAsync(50);
+        expect(observer.getCurrentResult().isFetching).toBe(true);
+
+        await vi.advanceTimersByTimeAsync(30);
+        for (let index = 2; index <= 6; index += 1) {
+          const id = `thr_${index}`;
+          createdIds.push(id);
+          emitApiCreate(effects, id);
+          if (index < 6) await vi.advanceTimersByTimeAsync(80);
+        }
+        expect(signals[0]?.aborted).toBe(false);
+
+        if (outcome === "failure") firstRead.reject(new Error("offline"));
+        else firstRead.resolve(["thr_1"]);
+        await vi.advanceTimersByTimeAsync(0);
+
+        for (let index = 7; index <= 10; index += 1) {
+          await vi.advanceTimersByTimeAsync(80);
+          const id = `thr_${index}`;
+          createdIds.push(id);
+          emitApiCreate(effects, id);
+        }
+
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(observer.getCurrentResult().data).toEqual(createdIds);
+        expect(observer.getCurrentResult().isError).toBe(false);
+        expect(read.mock.calls.length).toBeLessThan(10);
+        expect(signals[0]?.aborted).toBe(false);
+      },
+    );
+
+    it("recovers from a mid-burst refresh failure and converges on the final create", async () => {
+      const { effects, observe } = setup();
+      const createdIds: string[] = [];
+      let attempts = 0;
+      const read = vi.fn(async () => {
+        attempts += 1;
+        if (attempts === 2) throw new Error("temporary outage");
+        return [...createdIds];
+      });
+      const observer = observe(compactSidebarNavigationQueryKey(), [], read);
+
+      for (let index = 1; index <= 10; index += 1) {
+        const id = `thr_${index}`;
+        createdIds.push(id);
+        emitApiCreate(effects, id);
+        if (index < 10) await vi.advanceTimersByTimeAsync(80);
+      }
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(observer.getCurrentResult().isError).toBe(false);
+      expect(observer.getCurrentResult().data).toEqual(createdIds);
+      expect(read.mock.calls.length).toBeLessThan(10);
+    });
+
+    it("pulls forward an unrelated sidebar throttle on a subsequent create and cancels pending burst reads on dispose", async () => {
+      const { effects, observe } = setup();
+      const createdIds: string[] = [];
+      const read = vi.fn(async () => [...createdIds]);
+      const observer = observe(compactSidebarNavigationQueryKey(), [], read);
+
+      createdIds.push("thr_1");
+      emitApiCreate(effects, "thr_1");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(read).toHaveBeenCalledTimes(1);
+
+      effects.handleChanged({
+        type: "changed",
+        entity: "thread",
+        id: "thr_1",
+        changes: ["title-changed"],
+      });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(read).toHaveBeenCalledTimes(1);
+
+      createdIds.push("thr_2");
+      emitApiCreate(effects, "thr_2");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(observer.getCurrentResult().data).toEqual(["thr_1", "thr_2"]);
+
+      createdIds.push("thr_3");
+      emitApiCreate(effects, "thr_3");
+      await vi.advanceTimersByTimeAsync(50);
+      expect(read).toHaveBeenCalledTimes(2);
+
+      effects.dispose();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(observer.getCurrentResult().data).toEqual(["thr_1", "thr_2"]);
     });
   });
 

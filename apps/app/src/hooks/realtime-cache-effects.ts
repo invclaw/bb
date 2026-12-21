@@ -49,6 +49,7 @@ function detectCoarsePointer(): boolean {
   );
 }
 
+const SIDEBAR_BURST_REFRESH_MIN_INTERVAL_MS = 150;
 const ENVIRONMENT_INVALIDATION_DEBOUNCE_MS = 250;
 const HIDDEN_SIDEBAR_REFRESH_DEBOUNCE_MS = 1_000;
 const HIDDEN_SIDEBAR_REFRESH_MAX_WAIT_MS = 5_000;
@@ -209,7 +210,13 @@ function flushThreadInvalidations(
   state: ThreadChangeState,
 ): void {
   const flushOnce = createFlushOncePredicate();
-  if (state.sidebarDirty) refreshSidebarOnce(queryClient, flushOnce, 0);
+  if (state.sidebarDirty) {
+    refreshSidebarOnce(
+      queryClient,
+      flushOnce,
+      SIDEBAR_BURST_REFRESH_MIN_INTERVAL_MS,
+    );
+  }
   for (const changeKind of state.globalChangeKinds) {
     executeRealtimeDirtyHandlers({
       context: {
